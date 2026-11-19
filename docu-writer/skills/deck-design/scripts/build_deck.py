@@ -32,10 +32,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pptx import Presentation  # noqa: E402
 from pptx.util import Inches  # noqa: E402
 
+from _deck_content import layout_content  # noqa: E402
 from _deck_layouts import (DeckContext, add_agenda_slide, add_divider_slide,  # noqa: E402
                            add_footer, add_header, add_notes, add_title_slide,
                            display_title, new_slide)
-from _deck_layouts2 import layout_content  # noqa: E402
 from _deck_parse import Assets, Config, load_config, parse_doc  # noqa: E402
 from _deck_theme import (BOUNDS_TOL_IN, DEFAULT_FONT, EMU_PER_IN, MONO_FONT,  # noqa: E402
                          SLIDE_H_IN, SLIDE_W_IN, Theme)

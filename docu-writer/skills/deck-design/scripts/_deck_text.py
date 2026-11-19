@@ -15,8 +15,8 @@ import unicodedata
 from dataclasses import dataclass
 
 from _deck_theme import (FIT_STEP_PT, LINE_GAP, NARROW_EM, ONE_LINE_MARGIN,
-                         PILL_PAD_IN, PILL_HEIGHT_PAD_IN, WIDE_EM,
-                         WORD_CHECK_EM, WORD_WIDTH_LIMIT)
+                         PILL_PAD_IN, PILL_HEIGHT_PAD_IN, WORD_CHECK_EM,
+                         WORD_WIDTH_LIMIT)
 
 # ── 인라인 마크업: **굵게**, `코드`, [링크](url) ────────────────
 

@@ -15,12 +15,13 @@ flowchart TB
     WR["writer<br/>복사본에 작성"]
     RV["reviewer ×3<br/>fact · style · design"]
   end
-  SK["공유 스킬<br/>writing-principles<br/>info · visual · diagram · design-review<br/>format-hwpx · docx · pptx · markdown"]
+  SK["공유 스킬<br/>writing-principles<br/>info · visual · diagram · design-review<br/>format-hwpx · docx · pptx · markdown<br/>deck-design (발표 덱)"]
   subgraph CODE["스크립트 — 결정적 일 (PEP 723, uv run)"]
     direction LR
     C1["catalog.py<br/>profile_extract.py"]
     C2["patch_docx.py<br/>patch_pptx.py"]
     C3["render.py<br/>doc_verify.py"]
+    C4["build_deck.py<br/>(deck-design)"]
   end
   EXT[["외부 도구<br/>kordoc MCP (HWPX·HWP)<br/>soffice · pandoc · pymupdf"]]
   WD[("작업 디렉터리<br/>.docu-writer/")]
@@ -42,7 +43,7 @@ flowchart TB
   classDef gate fill:#FFF4D6,stroke:#B8860B,color:#4A3A0A
   class U,TW,NW main
   class AN,PL,RS,WR,RV agent
-  class SK,C1,C2,C3,EXT,WD file
+  class SK,C1,C2,C3,C4,EXT,WD file
   class HK gate
   style MAIN fill:#F7F8FA,stroke:#6B7B8C
   style AG fill:#F4F8FC,stroke:#003366

@@ -317,3 +317,40 @@ def test_analysis_source_render_before_works_on_fresh_workspace(tmp_path, sh):
     proc = run(before, tmp_path, sh)
     assert proc.returncode == 0 and not proc.stderr, proc.stderr  # 종료 코드만으로는 zsh 빈 glob 오류를 못 봄
     assert (tmp_path / ".docu-writer/render/source").is_dir()
+
+
+DECK = ROOT / "skills/deck-design/SKILL.md"
+DECK_DIR = ROOT / "skills/deck-design"
+DECK_MD = """# 사용 안내
+
+## 1. 시작
+
+### 1.1 할 일
+<!-- visual: {"layout": "bullets"} -->
+- 계정을 만듭니다
+- 첫 문서를 엽니다
+"""
+
+
+def inline_commands(path, prefix) -> list[str]:
+    return [c for c in re.findall(r"`([^`\n]+)`", path.read_text(encoding="utf-8")) if c.startswith(prefix)]
+
+
+def test_deck_commands_use_skill_dir():
+    """작업 디렉터리가 플러그인 루트가 아니어도 돌도록 스크립트를 ${CLAUDE_SKILL_DIR}로 찾습니다(2026-11-20 점검 1번)."""
+    cmds = inline_commands(DECK, "uv run") + inline_commands(DECK, "bash ")
+    assert len(cmds) == 2, cmds
+    for cmd in cmds:
+        script = re.search(r'"\$\{CLAUDE_SKILL_DIR\}/([^"]+)"', cmd)
+        assert script, f"${{CLAUDE_SKILL_DIR}}를 쓰지 않는 명령: {cmd}"
+        assert (DECK_DIR / script.group(1)).is_file(), cmd
+
+
+def test_deck_build_command_runs_from_user_workspace(tmp_path, sh):
+    (cmd,) = inline_commands(DECK, "uv run")
+    snippet = re.sub(r"\s*\[[^\]]*\]", "", cmd).replace("원고.md", '"원고 초안.md"').replace("덱.pptx", '"덱 결과.pptx"')
+    (tmp_path / "원고 초안.md").write_text(DECK_MD, encoding="utf-8")
+    env = dict(os.environ, CLAUDE_SKILL_DIR=str(DECK_DIR))
+    proc = run_newdoc(snippet, tmp_path, env, sh)
+    assert proc.returncode == 0, proc.stderr
+    assert (tmp_path / "덱 결과.pptx").stat().st_size > 0

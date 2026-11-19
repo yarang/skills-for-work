@@ -9,6 +9,8 @@
 """
 import math
 import os
+import re
+import shlex
 import struct
 import subprocess
 import sys
@@ -434,6 +436,19 @@ def test_missing_png_error_mentions_render_script(tmp_path, assets):
     assert "doc.png" in proc.stderr
     assert "render_svgs.sh" in proc.stderr
     assert not out.exists()
+
+
+def test_missing_png_hint_script_path_absolute_and_exists(tmp_path, assets):
+    (assets / "icons" / "doc.png").unlink()
+    md = assets / "training.md"
+    md.write_text(MD, encoding="utf-8")
+    proc = uv(BUILD, md, "-o", assets / "deck.pptx")
+    assert proc.returncode == 1
+    hint = next(ln for ln in proc.stderr.splitlines() if "render_svgs.sh" in ln)
+    cmd = re.search(r"'bash (.+)'를", hint).group(1)  # '...' 안의 명령 부분
+    script = Path(shlex.split(cmd)[0])
+    assert script.is_absolute()
+    assert script.is_file()
 
 
 def test_config_unknown_key_rejected(tmp_path, assets):

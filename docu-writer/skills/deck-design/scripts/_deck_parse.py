@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,7 +31,7 @@ VISUAL_START = re.compile(r"<!--\s*visual:")
 FENCE = re.compile(r"^(`{3,}|~{3,})(.*)$")
 NOTE_PREFIX = "> 발표 노트:"
 
-RENDER_SCRIPT = "skills/deck-design/scripts/render_svgs.sh"
+RENDER_SCRIPT = Path(__file__).resolve().parent / "render_svgs.sh"
 
 
 # ── config ─────────────────────────────────────────────────────
@@ -83,7 +84,9 @@ class Assets:
     remap: dict[str, str] = field(default_factory=dict)
 
     def _hint(self) -> str:
-        return f"먼저 'bash {RENDER_SCRIPT} {self.root}'를 실행해 주세요."
+        script = shlex.quote(str(RENDER_SCRIPT))
+        root = shlex.quote(str(self.root))
+        return f"먼저 'bash {script} {root}'를 실행해 주세요."
 
     def _find(self, path: Path, what: str) -> Path:
         if not path.is_file():

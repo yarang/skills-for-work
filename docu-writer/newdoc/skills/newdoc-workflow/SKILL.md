@@ -1,14 +1,14 @@
 ---
 name: newdoc-workflow
 description: 견본 없이 새 문서(보고서·계획서·기안문·회의록·기술 문서 등)를 요구사항 → 목차 설계 → 근거 조사 → 승인 → 작성 → 검증 → 리뷰 → 전달 파이프라인으로 만들 때 쓰는 절차입니다. 견본 우선 워크플로(template-workflow)와 같은 공유층(writer·doc-verify·reviewer)을 쓰고, ②의 analyst 자리에 planner가 들어가 문서 종류와 목적에서 같은 형식의 프로파일(mode: new)을 만듭니다. 사용자가 「견본 없이 새로」 문서를 만들 때 부릅니다.
-disable-model-invocation: true
+when_to_use: '"견본 없이 새로 써줘", "보고서 초안 만들어줘", "계획서·기안문·회의록·기술 문서를 새로 작성", 견본·양식 파일 없이 문서 종류와 목적만 주어진 작성 요청'
 ---
 
 # 신규 문서 워크플로 (2단계)
 
 메인 대화가 이 절차를 따릅니다. **견본 우선 워크플로(`docu-writer:template-workflow`)를 먼저 불러옵니다.** 이 문서는 그 절차에서 **달라지는 점만** 적습니다. 적지 않은 것(작업 디렉터리, 승인 명령, hook, ⑥ 순서, ⑦ 되돌리기, ⑧ 보고)은 template-workflow를 그대로 따릅니다.
 
-> **자동으로 불리지 않습니다.** 워크플로 스킬은 설명(description) 비용을 아끼려고 `disable-model-invocation: true`로 둡니다(`docs/design.md` §9.2). 사용자가 「견본 없이 새 문서」를 요청하면 메인 대화가 이 스킬을 직접 불러옵니다. 경로가 셋으로 갈리는 모습은 `docs/diagrams/newdoc-routes.svg`에 있습니다.
+> **모델이 불러올 수 있어야 합니다.** template-workflow가 견본 없는 요청을 이 스킬로 넘기므로 `disable-model-invocation`을 두지 않습니다(그 플래그는 Skill 도구 호출 자체를 막습니다, `docs/design.md` §9.2). 사용자가 「견본 없이 새 문서」를 요청하거나 template-workflow가 넘기면 메인 대화가 이 스킬을 불러옵니다. 경로가 셋으로 갈리는 모습은 `docs/diagrams/newdoc-routes.svg`에 있습니다.
 
 ## 파이프라인
 

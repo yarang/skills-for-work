@@ -19,8 +19,7 @@ from _deck_parse import Assets, png_size
 from _deck_shapes import (add_bullet_par, add_example_bubble, add_icon_circle,
                           add_pill, add_round_rect, add_runs, add_textbox,
                           set_font, set_shape_text)
-from _deck_text import fit_font_size, pill_width_in, text_width_pt, unified_min, \
-    visible_text
+from _deck_text import fit_font_size, pill_width_in, unified_min, visible_text
 from _deck_theme import (CARD_GAP_IN, CARD_ICON_D_IN, CONTENT_BOTTOM_IN, CONTENT_R_IN,
                          CONTENT_TOP_IN, CONTENT_W_IN, FOOTER_TOP_IN, MARGIN_L_IN,
                          SLIDE_H_IN, PILL_LABEL_PT, PILL_HEIGHT_PAD_IN,
@@ -294,7 +293,6 @@ def add_agenda_slide(prs, blank, doc, ctx: DeckContext):
     cols, card_h = _agenda_grid(len(secs))
     if card_h < 1.2:
         raise ValueError(f"목차를 그릴 수 없습니다: 섹션이 너무 많습니다({len(secs)}개)")
-    rows = math.ceil(len(secs) / cols)
     card_w = (CONTENT_W_IN - CARD_GAP_IN * (cols - 1)) / cols
     # 카드 안 배치는 카드 높이에 비례하게: 아이콘·번호를 줄이고 이름이 남은 높이를 쓴다.
     inset = min(0.28, card_w * 0.12, card_h * 0.12)

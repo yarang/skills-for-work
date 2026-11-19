@@ -2,17 +2,17 @@
 
 견본·양식 파일을 주면 **견본의 모양은 그대로 두고 내용만** 채워 주는 Claude Code 플러그인입니다. 이 매뉴얼은 설치, 요청하는 법, 중간에 사용자가 답할 곳, 결과를 읽는 법을 다룹니다. 설계 배경은 [design.md](design.md)에 있습니다.
 
-## 1. 현재 상태 (v0.3.0, 2026-11-06)
+## 1. 현재 상태 (v0.5.1, 2026-11-20)
 
-> **견본 우선(1단계)에 더해 견본 없는 신규 작성(2단계)이 들어왔습니다.** 테스트 597건이 통과합니다. 2단계 종단 점검은 docx·hwpx·md 신규 작성 각 1건과, 법제처 공개 서식으로 만든 고정 견본 1건(기안문, `form` 모드)으로 했습니다. 1단계 시험 결과는 [13장](#13-종단-시험-결과-2026-11-04)에, v0.3.0 회귀 종단 시험 결과는 [14장](#14-회귀-종단-시험-2026-11-06-v030)에 있습니다.
+> **견본 우선(1단계)에 더해 견본 없는 신규 작성(2단계)과 발표 덱 설계(`deck-design`, v0.4.0~0.5.0)가 들어왔습니다.** 테스트 642건이 통과합니다. 2단계 종단 점검은 docx·hwpx·md 신규 작성 각 1건과, 법제처 공개 서식으로 만든 고정 견본 1건(기안문, `form` 모드)으로 했습니다. 1단계 시험 결과는 [13장](#13-종단-시험-결과-2026-11-04)에, v0.3.0 회귀 종단 시험 결과는 [14장](#14-회귀-종단-시험-2026-11-06-v030)에 있습니다.
 
 ![구현 상태](diagrams/implementation-status.svg)
 
 | 구분 | 항목 | 상태 |
 |---|---|---|
-| 규칙 | 에이전트 5개(`planner` 추가), 스킬 13개(`newdoc-workflow` 채움) | 완료 |
-| 테스트 | `tests/` `test_*.py` 12개 파일, 597건 (리뷰 회귀, 종단 시험 회귀, N9 리뷰 회귀, 리뷰 3차 회귀 포함) | **597 통과** (10장) |
-| 스크립트 | 1단계 6개(`write_guard.py`, `profile_extract.py`, `patch_docx.py`, `patch_pptx.py`, `render.py`, `doc_verify.py`) + 2단계 `catalog.py`, `doc_verify.py` 신규 모드, `planner` 역할 hook | 완료 |
+| 규칙 | 에이전트 5개(`planner` 추가), 스킬 14개(`newdoc-workflow` 채움, `deck-design` 추가) | 완료 |
+| 테스트 | `tests/` `test_*.py` 13개 파일, 642건 (리뷰 회귀, 종단 시험 회귀, N9 리뷰 회귀, 리뷰 3차 회귀, deck-design 포함) | **642 통과** (10장) |
+| 스크립트 | 1단계 6개(`write_guard.py`, `profile_extract.py`, `patch_docx.py`, `patch_pptx.py`, `render.py`, `doc_verify.py`) + 2단계 `catalog.py`, `doc_verify.py` 신규 모드, `planner` 역할 hook + 발표 덱 `build_deck.py`·`render_svgs.sh` | 완료 |
 | 테마 | 기본 DOCX 테마 `newdoc/templates/themes/docx/default.docx`(+토큰), HWPX는 kordoc 프리셋 | 완료 |
 | 시험 | 1단계 9개 경로(13장), 2단계 신규 3개 형식 + 고정 견본 `form` 1건(경로 B·동봉 프로파일 포함), v0.3.0 회귀 종단(14장) | **완료** |
 | 리뷰·배포 | codex·agy 리뷰, git.agentthread.dev push | codex 반영 완료(2단계 MEDIUM 6건). agy는 할당량 초과로 미실시 |
@@ -237,7 +237,7 @@ cd <이 저장소>/docu-writer
 uv run --python 3.13 --with pytest,python-docx,python-pptx,pyyaml,lxml,pymupdf pytest tests
 ```
 
-2026-11-09 실행 결과는 `597 passed`입니다(약 90초, `test_render.py`·`test_render_fonts.py`는 `soffice`·`pandoc`이 있어야 합니다). lint는 `uvx ruff check --select F,E9 hooks template/skills/template-analysis/scripts skills/*/scripts newdoc/skills/*/scripts tests`로 봅니다.
+2026-11-20 실행 결과는 `642 passed`입니다(약 135초, `test_render.py`·`test_render_fonts.py`는 `soffice`·`pandoc`이 있어야 합니다). lint는 `uvx ruff check --select F,E9 hooks template/skills/template-analysis/scripts skills/*/scripts newdoc/skills/*/scripts tests`로 봅니다.
 
 종단 시험에서 나온 회귀 테스트는 docstring에 「종단 시험 F번호」를 적어 두었습니다. `test_e2e_chain.py`(③→⑥ 연결), `test_render_fonts.py`(F3), `test_workflow_snippets.py`(F2, SKILL.md의 셸 명령을 그대로 실행)가 이때 생겼습니다.
 
