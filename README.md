@@ -31,13 +31,57 @@ The core structure is **roles as agents, knowledge as skills**. Each plugin spli
 
 ### Install
 
-```
+**1. Add the marketplace.** Use the GitHub repo, any git URL, or a local clone:
+
+```bash
 claude plugin marketplace add yarang/skills-for-work
-claude plugin install work-standards@skills-for-work
+```
+
+```bash
+claude plugin marketplace add https://git.agentthread.dev/yarang/skills_for_work.git
+```
+
+```bash
+claude plugin marketplace add /path/to/skills_for_work
+```
+
+**2. Install plugins.** Pick what you need. `shared` goes with `work-standards` and `book-writer`:
+
+```bash
 claude plugin install shared@skills-for-work
 ```
 
-Install `docu-writer` or `book-writer` the same way. Each plugin's README lists the tools it needs (for example, `docu-writer` uses `uv`, LibreOffice, `pandoc`, and the kordoc MCP for HWPX).
+```bash
+claude plugin install work-standards@skills-for-work
+```
+
+```bash
+claude plugin install docu-writer@skills-for-work
+```
+
+```bash
+claude plugin install book-writer@skills-for-work
+```
+
+Plugins install to user scope by default. Add `--scope project` to share one through the repo's `.claude/settings.json`, or `--scope local` to keep it to this checkout only.
+
+**3. Check.** Run `claude plugin list`, then start a new session. Plugins load at session start.
+
+**Update.** Refresh the marketplace, then update each plugin:
+
+```bash
+claude plugin marketplace update skills-for-work
+```
+
+```bash
+claude plugin update docu-writer@skills-for-work
+```
+
+An update only takes effect when the plugin's `version` in `.claude-plugin/plugin.json` has changed. Bump it whenever you change a plugin.
+
+**Remove.** `claude plugin uninstall <plugin>@skills-for-work`, or `claude plugin disable <plugin>@skills-for-work` to switch it off for now.
+
+**Requirements.** Each plugin's README lists the tools it needs (for example, `docu-writer` uses `uv`, LibreOffice, `pandoc`, and the kordoc MCP for HWPX).
 
 ### Language
 
@@ -78,13 +122,57 @@ MIT — see [LICENSE](LICENSE).
 
 ### 설치
 
-```
+**1. 마켓플레이스를 등록합니다.** GitHub 저장소, git URL, 로컬 클론 중 하나를 씁니다.
+
+```bash
 claude plugin marketplace add yarang/skills-for-work
-claude plugin install work-standards@skills-for-work
+```
+
+```bash
+claude plugin marketplace add https://git.agentthread.dev/yarang/skills_for_work.git
+```
+
+```bash
+claude plugin marketplace add /path/to/skills_for_work
+```
+
+**2. 플러그인을 설치합니다.** 필요한 것만 고릅니다. `work-standards`나 `book-writer`를 쓰면 `shared`도 함께 설치합니다.
+
+```bash
 claude plugin install shared@skills-for-work
 ```
 
-`docu-writer`, `book-writer`도 같은 방법으로 설치합니다. 플러그인마다 필요한 도구는 각 README에 있습니다(예: `docu-writer`는 `uv`, LibreOffice, `pandoc`, HWPX용 kordoc MCP).
+```bash
+claude plugin install work-standards@skills-for-work
+```
+
+```bash
+claude plugin install docu-writer@skills-for-work
+```
+
+```bash
+claude plugin install book-writer@skills-for-work
+```
+
+기본 설치 범위는 user입니다. 저장소의 `.claude/settings.json`으로 팀과 함께 쓰려면 `--scope project`를, 이 작업 폴더에서만 쓰려면 `--scope local`을 붙입니다.
+
+**3. 확인합니다.** `claude plugin list`로 확인한 뒤 새 세션을 엽니다. 플러그인은 세션을 시작할 때 불러옵니다.
+
+**갱신.** 마켓플레이스를 새로 받은 뒤 플러그인마다 갱신합니다.
+
+```bash
+claude plugin marketplace update skills-for-work
+```
+
+```bash
+claude plugin update docu-writer@skills-for-work
+```
+
+플러그인의 `.claude-plugin/plugin.json`에서 `version`이 바뀌어야 갱신이 적용됩니다. 플러그인을 고치면 버전을 올립니다.
+
+**제거.** `claude plugin uninstall <플러그인>@skills-for-work`로 지웁니다. 잠시 끄려면 `claude plugin disable <플러그인>@skills-for-work`를 씁니다.
+
+**필요한 도구.** 플러그인마다 각 README에 있습니다(예: `docu-writer`는 `uv`, LibreOffice, `pandoc`, HWPX용 kordoc MCP).
 
 ### 언어
 
