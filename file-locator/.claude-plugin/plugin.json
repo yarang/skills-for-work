@@ -1,0 +1,9 @@
+{
+  "name": "file-locator",
+  "version": "0.1.0",
+  "description": "프롬프트의 @@ 표식으로 저장소 안의 관련 파일을 찾아 경로를 맥락에 넣는 UserPromptSubmit hook. 이름 일치와 본문 언급을 루트 기준 상대 경로로 알려 줍니다.",
+  "author": {
+    "name": "yarang"
+  },
+  "license": "MIT"
+}

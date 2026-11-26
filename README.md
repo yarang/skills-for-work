@@ -26,6 +26,7 @@ The core structure is **roles as agents, knowledge as skills**. Each plugin spli
 | [`docu-writer`](docu-writer/) | Template-first documents. Extracts a profile from your sample (HWPX, DOCX, PPTX, Markdown), changes only the content, and checks rendered pages against design rules | 5 | 14 |
 | [`book-writer`](book-writer/) | Six-stage pipeline for hands-on IT books: story → content → outline → draft → review → done, with human approval gates | 5 | 5 |
 | [`shared`](shared/) | Review packets and runners for external reviewer models (Antigravity, EXAONE) | — | 1 |
+| [`file-locator`](file-locator/) | Finds files for `@@name` markers in your prompt (by file name and by content) and adds their paths as context | — | — |
 
 `work-standards` and `book-writer` use `shared` for external review, so install it with them.
 
@@ -117,6 +118,7 @@ MIT — see [LICENSE](LICENSE).
 | [`docu-writer`](docu-writer/) | 견본을 먼저 따르는 문서 작성. HWPX·DOCX·PPTX·Markdown 견본에서 양식을 뽑아 내용만 바꾸고, 렌더 결과를 디자인 규칙으로 검수 | 5 | 14 |
 | [`book-writer`](book-writer/) | 실습형 IT 교재를 스토리 → 내용 → 구조 → 집필 → 검토 → 완료 6단계로 진행. 사람 승인 관문 포함 | 5 | 5 |
 | [`shared`](shared/) | 외부 리뷰 모델(Antigravity, EXAONE)용 검토 꾸러미와 실행기 | — | 1 |
+| [`file-locator`](file-locator/) | 프롬프트의 `@@이름` 표식으로 관련 파일(이름 일치·본문 언급)을 찾아 경로를 맥락에 넣음 | — | — |
 
 `work-standards`와 `book-writer`는 외부 검토에 `shared`를 쓰므로 함께 설치합니다.
 

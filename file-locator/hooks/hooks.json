@@ -1,0 +1,16 @@
+{
+  "description": "file-locator: 프롬프트에 @@name 또는 @@\"name with spaces\" 표식이 있으면 UserPromptSubmit에서 저장소 안의 관련 파일(이름 일치·본문 언급)을 찾아 additionalContext로 루트 기준 상대 경로를 넘깁니다. 표식이 없으면 아무것도 출력하지 않고, 내부 오류는 fail-open(stderr 한 줄, exit 1)입니다.",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/locate_files.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
