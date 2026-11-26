@@ -64,6 +64,10 @@ claude plugin install docu-writer@skills-for-work
 claude plugin install book-writer@skills-for-work
 ```
 
+```bash
+claude plugin install file-locator@skills-for-work
+```
+
 Plugins install to user scope by default. Add `--scope project` to share one through the repo's `.claude/settings.json`, or `--scope local` to keep it to this checkout only.
 
 **3. Check.** Run `claude plugin list`, then start a new session. Plugins load at session start.
@@ -154,6 +158,10 @@ claude plugin install docu-writer@skills-for-work
 
 ```bash
 claude plugin install book-writer@skills-for-work
+```
+
+```bash
+claude plugin install file-locator@skills-for-work
 ```
 
 기본 설치 범위는 user입니다. 저장소의 `.claude/settings.json`으로 팀과 함께 쓰려면 `--scope project`를, 이 작업 폴더에서만 쓰려면 `--scope local`을 붙입니다.
