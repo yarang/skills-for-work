@@ -1,6 +1,6 @@
 # exaone_review.py를 llm-adapters로 옮기기 (리팩터링 설계)
 
-> 상태: 진행 (2026-12-05). 사용자 결정: libs-py를 공개(GitHub `yarang/libs-py`)한 뒤 이전, `python3`(표준 라이브러리만) 제약 제거.
+> 상태: 완료 (2026-12-05). 사용자 결정: libs-py를 공개(GitHub `yarang/libs-py`)한 뒤 이전, `python3`(표준 라이브러리만) 제약 제거.
 > 배경: [어댑터 후보 조사](2026-12-05-adapter-candidates.md) E3 ①. 라이브러리: `llm-adapters` v0.1.0.
 > 진행: 작업 종류 `refactor`. 특성 테스트(zai tester) → 리팩터링(zai developer) → 검증·리뷰(Claude).
 
@@ -30,6 +30,11 @@
 
 - stderr 요약 줄의 "토큰 <reasoning_tokens>"는 `llm-adapters` v0.1의 `Usage`에 추론 토큰 칸이 없어 **출력 토큰(`completion_tokens`)** 으로 바꾼다. 추론 토큰 칸은 llm-adapters v0.2 후보로 올린다(첫 사용처 피드백).
 - 5xx는 지금처럼 재시도하지 않는다(위 `retry_on_status`).
+- 보완 (X2 구현 뒤 확인):
+  - **연결 실패도 재시도한다.** 라이브러리가 `LLMConnectError`를 늘 `max_attempts`까지 재시도해, 연결 거절은 즉시 끝나지 않고 약 30초(2+4+8+16) 뒤 같은 "연결 실패" 메시지·종료 코드 1로 끝난다. 일시적 네트워크 오류에는 오히려 낫다고 보고 받아들인다. 특성 테스트 시간이 약 22초에서 75초로 는다. 선택지는 llm-adapters 개선 후보(`retry_on_connect`)로 올렸다.
+  - 재시도 알림 줄은 라이브러리 로그 형식(`chat request failed (attempt 1/5, RateLimitError); retrying in 2.000s`)으로 바뀐다. 스크립트가 `llm_adapters` 로거를 stderr에 연결한다. 키·본문은 들어가지 않는다(가짜 서버로 확인).
+  - `EXAONE_MODEL`이 빈 문자열이면 빈 모델 이름 대신 기본 모델을 쓴다.
+- 라이브러리 개선 제안(`reasoning_tokens`, `retry_on_connect`, 재시도 알림, `ChatClient.model`, `from_provider(base_url=)`)은 libs-py `docs/reuse-candidates.md`에 기록했다.
 
 ## 4. 행
 

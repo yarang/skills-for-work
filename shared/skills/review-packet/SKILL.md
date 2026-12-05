@@ -72,7 +72,7 @@ description: 검토 역할과 실행 provider를 나누는 절차 — 검토 꾸
 
 ## 8. 실행기 사용법
 
-두 스크립트 모두 표준 도구만 씁니다. Antigravity는 `agy` CLI가, EXAONE은 `python3`가 필요하고, 키는 환경 변수 `EXAONE_API_KEY` 또는 `LLM_ENV_FILE`(기본 `~/.config/server-guardian/llm.env`)의 `EXAONE_API_KEY=` 줄에서 읽습니다.
+Antigravity는 `agy` CLI가, EXAONE은 `uv`가 필요합니다(스크립트가 `llm-adapters` 의존성을 PEP 723 블록으로 스스로 받습니다). EXAONE 키는 환경 변수 `EXAONE_API_KEY` 또는 `LLM_ENV_FILE`(기본 `~/.config/server-guardian/llm.env`)의 `EXAONE_API_KEY=` 줄에서 읽습니다.
 
 Antigravity(`run_agy.sh` — 저장소로 이동해 꾸러미를 지시문으로 보냅니다):
 
@@ -86,7 +86,7 @@ bash "${CLAUDE_SKILL_DIR}/scripts/run_agy.sh" <저장소> <꾸러미 파일> <�
 EXAONE(`exaone_review.py` — 꾸러미를 system·user 메시지로 묶어 스트리밍으로 받습니다):
 
 ```bash
-python3 "${CLAUDE_SKILL_DIR}/scripts/exaone_review.py" \
+uv run --script "${CLAUDE_SKILL_DIR}/scripts/exaone_review.py" \
   --packet <꾸러미 파일> --out <결과 파일> \
   --diff <저장소> <기준 커밋>        # git diff <기준 커밋>..HEAD 를 함께 보냄
   [파일 ...]                          # 참고 원본·스킬 본문 등 첨부 파일
