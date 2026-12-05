@@ -16,11 +16,15 @@
 
 ## 2. 바뀌지 않는 것 (특성 테스트로 고정)
 
-- 명령줄 인자, 출력 파일 형식(`# EXAONE(<model>) 검토`), 종료 코드(정상 0, API 오류 1, 비밀값 검사 3), 오류 메시지의 핵심 문구("EXAONE API 오류 HTTP <status>", "연결 실패", "재시도 횟수 초과", "EXAONE_API_KEY가 없습니다").
+- 명령줄 인자, 출력 파일 형식(`# EXAONE(<model>) 검토`), 종료 코드(정상 0, API 오류 1, 비밀값 검사 3), 오류 메시지의 핵심 문구("EXAONE API 오류 HTTP <status>", "연결 실패", "EXAONE_API_KEY가 없습니다").
 - 환경변수: `EXAONE_API_KEY`, `LLM_ENV_FILE`, `EXAONE_BASE_URL`(기본 `https://api.exaone.ai/v1`), `EXAONE_MODEL`(기본 `k-exaone_v2.5`).
 - 재시도: **429만** 재시도, 최대 `MAX_RETRIES`회, 대기는 `Retry-After` 또는 `2 ** attempt`초, 상한 60초 → `RetryPolicy(max_attempts=MAX_RETRIES, base_delay_s=2.0, max_delay_s=60, retry_on_status=frozenset({429}))`.
 - 요청 본문의 `model`, `messages`(system·user), `max_tokens`, `reasoning_effort`, `temperature: 0.2`, `stream: true`. (`stream_options.include_usage`가 더해지는 것은 허용)
 - 비밀값 검사, 입력 묶기(줄 번호, git diff, stdin), 컨텍스트 상한 검사.
+- 보완 (X1 테스터 지적 반영):
+  - 429가 `MAX_RETRIES`번 이어지면 지금처럼 마지막 응답을 **"EXAONE API 오류 HTTP 429: <detail>"** 로 알리고 종료 코드 1. 라이브러리의 `RetryExhaustedError`는 `last_error`가 `HTTPStatusError`면 그 상태 메시지로, 연결 실패면 "연결 실패" 메시지로 바꾼다. "재시도 횟수 초과" 문구는 지금도 나오지 않으므로 계약에서 뺀다.
+  - `LLM_ENV_FILE`이 없을 때 기본 경로는 그대로 `~/.config/server-guardian/llm.env` (라이브러리에는 기본 경로가 없으므로 스크립트가 넘긴다).
+  - 상수는 그대로: 컨텍스트 상한 `CONTEXT_LIMIT = 524288`(입력 글자 수 + `max_tokens`), 기본 `--max-tokens 16000`, `MAX_RETRIES = 5`.
 
 ## 3. 받아들이는 차이
 
