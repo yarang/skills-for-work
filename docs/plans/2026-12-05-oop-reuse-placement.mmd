@@ -1,0 +1,28 @@
+%% OOP·재사용 규칙이 놓이는 곳 (2026-12-05 제안)
+flowchart LR
+    subgraph SK["스킬 (설계 지식)"]
+        CP["code-principles<br/>O1~O6 언어 중립 원칙"]
+        PY["python-standards<br/>설계와 재사용 절"]
+        TS["typescript-standards<br/>설계와 재사용 절"]
+        RS["rust-standards<br/>설계와 재사용 절"]
+        GO["go-standards<br/>설계와 재사용 절"]
+        RE["react-standards<br/>합성·커스텀 훅"]
+        CP --> PY & TS & RS & GO
+        TS --> RE
+    end
+
+    subgraph WF["dev-workflow (과정)"]
+        R2["② researcher<br/>재사용 후보 표"]
+        A3["③ architect<br/>재사용 절 · 추출은 별도 행"]
+        H6["⑤→⑥ 핸드오프<br/>## 재사용할 것"]
+        D6["⑥ developer / zai<br/>공유 모듈 임의 생성 금지"]
+        R2 --> A3 --> H6 --> D6
+    end
+
+    subgraph EN["강제 수단"]
+        V7["⑦ verify<br/>경계·순환(차단) · 중복(D2)"]
+        R8["⑧ reviewer(code)<br/>O1·O2·O4 점검표"]
+    end
+
+    SK -. 불러올 스킬 .-> D6
+    D6 --> V7 --> R8
