@@ -52,6 +52,6 @@
 |---|---|---|
 | E1 | 첫 패키지 범위 | **결정(2026-12-05): A1+A2+A3를 `llm-adapters` 하나로 묶음.** A4는 그다음 |
 | E2 | 저장소·배포 | **결정(2026-12-05): `libs-py` 모노레포(uv workspace, `packages/<이름>/`)에 두고 git 태그(`<패키지>-v<semver>`)로 참조.** git 서버는 Gitea이고 패키지 API가 응답(인증 필요)하므로, 버전 범위 지정이 필요해지거나 SSH 키를 둘 수 없는 서버에 배포할 때 Gitea PyPI 레지스트리로 옮긴다 |
-| E3 | 이전 순서 | 새 프로젝트와 사용처가 단순한 곳(`llm-bench`, `exaone_review`)부터 옮기고, 큰 곳(`llm_runner` 1647줄, `router` 1935줄)은 마지막에 |
+| E3 | 이전 순서 | **결정(2026-12-05):** ① `exaone_review.py`(두 사본) → ② `llm-bench` harness → ③ `llm-tier-eval` → ④ `wiki-mcp` indexer(E5 뒤) → ⑤ `server-guardian` `llm_runner`·`llm-router`. 첫 구현은 파이프라인 연결을 기다리지 않고 **zai 직접 실행**(`env -i` + `claude -p --agent work-standards:<역할>`)으로 하고, 설계·검증·리뷰는 Claude가 맡는다. `runner` 모듈이 완성되면 그것으로 `run_zai.sh`를 다시 만든다 |
 | E4 | 허브 클라이언트 | 전역 라이브러리로 만들지 않고, 허브별 OpenAPI 계약과 허브 저장소의 클라이언트로 |
 | E5 | wiki-mcp 사본 | 원본을 정하는 일을 별도 작업으로 |
