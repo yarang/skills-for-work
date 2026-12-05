@@ -1,0 +1,22 @@
+%% work-standards 파이프라인에 zai 실행자를 넣은 흐름 (2026-12-05 설계안)
+flowchart TD
+    R1["① 요구사항 (메인·Claude)"] --> R2["② researcher (Claude)<br/>+ 행별 「참고 API」"]
+    R2 --> R3["③ architect (Claude)<br/>작업 분해표에 실행자 열"]
+    R3 --> R4{"④ 사용자 승인"}
+    R4 --> R41["④-1 의존성 적용 (메인)"]
+    R41 --> T5["⑤ tester<br/>실행자 = zai (run_zai.sh --role tester)"]
+    T5 --> TC["⑤-1 테스트–계약 대조 (메인·Claude)"]
+    TC --> D6["⑥ developer<br/>실행자 = zai (run_zai.sh --role developer)"]
+    D6 --> V7["⑦ 검증 (메인)<br/>verify 재실행 · 경계 확인 · 스킬 로그"]
+    V7 -->|통과| RV8["⑧ reviewer (Claude) · ⑧-1 외부 검토"]
+    V7 -->|실패| RT{"zai 재시도<br/>했는가?"}
+    RT -->|아니오| D6
+    RT -->|예| CL["Claude developer(sonnet)로 승격"]
+    CL --> V7
+    RV8 --> C9["⑨ 사용자 확인 → 메인이 한 번 커밋"]
+
+    subgraph BC["경계 확인 (호출마다 snapshot → check)"]
+        T5
+        D6
+        CL
+    end
