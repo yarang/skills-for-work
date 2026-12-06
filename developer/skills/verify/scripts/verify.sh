@@ -22,6 +22,9 @@ NAMES=()    # 검사 이름
 KINDS=()    # format | lint | type | test
 RESULTS=()  # pass | fail | skip
 
+# 참고: 종료 코드에 영향을 주지 않는 알림(예: 경계·순환 검사 설정이 없음)
+NOTES=()
+
 has() { command -v "$1" >/dev/null 2>&1; }
 
 # lock_dir <잠금 파일>... — 지금 디렉터리부터 저장소 루트(저장소가 아니면 /)까지 올라가며,
@@ -48,6 +51,9 @@ record() {
   RESULTS+=("$3")
 }
 
+# note <내용> — 종료 코드에 영향을 주지 않는 참고를 한 건 더합니다.
+note() { NOTES+=("$1"); }
+
 # run_check <이름> <종류> <명령...>
 run_check() {
   local name="$1" kind="$2"
@@ -67,6 +73,65 @@ run_check() {
 skip_check() {
   record "$1" "$2" skip
   echo "── 건너뜀: $1 — $3"
+}
+
+# fail_check <이름> <종류> <이유> — 도구를 돌리지 않고 실패로 적습니다.
+# 설정은 있는데 도구가 없을 때 씁니다. 건너뜀으로 두면 설정으로 막은 경계를 확인하지
+# 않고 지나칠 수 있으므로 실패로 남깁니다.
+fail_check() {
+  record "$1" "$2" fail
+  echo "── 실패: $1 — $3"
+}
+
+# dependency-cruiser 설정 파일 후보. 여럿이면 이 순서로 첫 번째를 씁니다.
+DEPCRUISE_CONFIGS=(
+  .dependency-cruiser.js .dependency-cruiser.cjs .dependency-cruiser.mjs
+  .dependency-cruiser.ts .dependency-cruiser.cts .dependency-cruiser.mts
+  .dependency-cruiser.json
+)
+
+# depcruise_config — 대상 디렉터리의 설정 파일 이름을 출력합니다. 없으면 1.
+depcruise_config() {
+  local f
+  for f in "${DEPCRUISE_CONFIGS[@]}"; do
+    [ -f "$f" ] && { echo "$f"; return 0; }
+  done
+  return 1
+}
+
+# depcruise_bin — depcruise 실행 파일 경로를 출력합니다. 대상 디렉터리 것을 먼저 쓰고,
+# 없으면 잠금 파일 디렉터리($ld, check_node이 구함)의 것을 씁니다. 없으면 1.
+# 패키지 매니저의 exec·npx·bunx는 없는 패키지를 내려받을 수 있어 쓰지 않습니다.
+depcruise_bin() {
+  local candidate=./node_modules/.bin/depcruise
+  [ -x "$candidate" ] && { echo "$candidate"; return 0; }
+  [ -n "$ld" ] || return 1
+  candidate="$ld/node_modules/.bin/depcruise"
+  [ -x "$candidate" ] && { echo "$candidate"; return 0; }
+  return 1
+}
+
+# 경계·순환 검사(dependency-cruiser). check_node 안에서만 부릅니다($ld, $pm 사용).
+# 설정이 있을 때만 돌리고, 설정이 없으면 결과에 적지 않고 참고만 남깁니다.
+# 검사 대상은 src/가 있으면 src, 없으면 . 입니다. -- 는 대상 경로가 설정 파일
+# 인자로 해석되지 않게 합니다. bun이면 런타임도 bun이므로 실행 파일을 bun으로 돌립니다.
+check_depcruise() {
+  local config bin target=.
+  if ! config="$(depcruise_config)"; then
+    note "경계·순환 검사 설정 없음 (dependency-cruiser)"
+    return 0
+  fi
+  if ! bin="$(depcruise_bin)"; then
+    fail_check "depcruise" lint "설정은 있으나 dependency-cruiser가 설치되지 않음"
+    return 0
+  fi
+  [ -d src ] && target=src
+  if [ "$pm" = bun ]; then
+    run_check "depcruise" lint bun "$bin" --config "$config" --output-type err -- "$target"
+  else
+    run_check "depcruise" lint "$bin" --config "$config" --output-type err -- "$target"
+  fi
+  return 0
 }
 
 # Node 검사의 패키지 매니저는 가장 가까운 잠금 파일로 고릅니다. 같은 디렉터리에
@@ -107,6 +172,29 @@ check_node() {
       skip_check "$pm run $script" "$kind" "package.json에 $script 스크립트가 없음"
     fi
   done
+  check_depcruise
+}
+
+# import-linter는 설정을 세 곳에 둘 수 있습니다. 하나라도 있으면 검사합니다.
+# 섹션 머리줄은 줄 시작에서만 찾습니다([tool.importlinter]와 [importlinter]를 구분).
+has_import_linter_config() {
+  [ -f .importlinter ] ||
+    grep -q '^\[importlinter\]' setup.cfg 2>/dev/null ||
+    grep -q '^\[tool\.importlinter\]' pyproject.toml 2>/dev/null
+}
+
+# 경계·순환 검사(import-linter). check_python 안에서만 부릅니다($run, py_has 사용).
+# 설정이 있을 때만 돌리고, 설정이 없으면 결과에 적지 않고 참고만 남깁니다.
+check_import_linter() {
+  if ! has_import_linter_config; then
+    note "경계·순환 검사 설정 없음 (import-linter)"
+  elif py_has lint-imports; then
+    # 인자 없이 현재 디렉터리의 설정을 씁니다.
+    run_check "lint-imports" lint $run lint-imports
+  else
+    fail_check "lint-imports" lint "설정은 있으나 lint-imports가 없음"
+  fi
+  return 0
 }
 
 check_python() {
@@ -157,6 +245,7 @@ check_python() {
   else
     skip_check "pytest" test "pytest가 설치되지 않음"
   fi
+  check_import_linter
 }
 
 check_go() {
@@ -197,10 +286,17 @@ check_rust() {
 print_summary() {
   echo
   echo "## 검증 요약: $(pwd)"
-  local i
+  local i entry
   for i in "${!NAMES[@]}"; do
     printf '%-5s %-7s %s\n' "${RESULTS[$i]}" "${KINDS[$i]}" "${NAMES[$i]}"
   done
+  # 참고는 종료 코드에 영향을 주지 않습니다(decide_exit은 NOTES를 보지 않음).
+  # bash 3.2는 set -u에서 빈 배열을 펼치면 오류를 내므로 길이를 먼저 확인합니다.
+  if [ "${#NOTES[@]}" -gt 0 ]; then
+    for entry in "${NOTES[@]}"; do
+      echo "참고: $entry"
+    done
+  fi
 }
 
 # 차단 정책: 모인 검사 결과를 보고 통과(0)인지 차단(1)인지 정합니다.

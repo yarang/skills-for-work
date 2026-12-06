@@ -45,6 +45,21 @@ bash "${CLAUDE_SKILL_DIR}/scripts/verify.sh" <작업 디렉터리>
 - 잠금 파일이 bun이면 런타임도 bun이므로 node가 없어도 됩니다. 있는 것은 bun만 확인하고, `package.json` 스크립트 존재 확인도 `bun -e`로 합니다. 검사는 `bun run <script>`로 실행합니다.
 - 도구가 없거나 설정이 없으면 `skip`입니다. `skip`을 통과로 볼지는 스크립트의 `decide_exit` 정책이 정합니다.
 
+### 경계·순환 검사
+
+모듈 경계와 import 순환은 **설정이 있을 때만** 검사합니다. 각 언어 검사의 맨 뒤에 `lint` 종류로 돌며, 위의 `skip` 규칙과는 다르게 처리합니다.
+
+| 언어 | 검사 이름 | 설정 파일 | 도구 |
+|---|---|---|---|
+| Python | `lint-imports` | `.importlinter`, `setup.cfg`의 `[importlinter]`, `pyproject.toml`의 `[tool.importlinter]` | import-linter |
+| Node | `depcruise` | `.dependency-cruiser.{js,cjs,mjs,ts,cts,mts,json}` 중 첫 번째 | dependency-cruiser |
+
+- **설정이 있고 도구가 있으면** 실행합니다. Node는 `src/`가 있으면 `src`, 없으면 `.`을 검사하고, 실행 파일은 `node_modules/.bin/depcruise`(대상 디렉터리 것, 없으면 잠금 파일 디렉터리 것)만 씁니다. `npx`·`bunx`는 없는 패키지를 내려받을 수 있어 쓰지 않습니다.
+- **설정이 있는데 도구가 없으면** `skip`이 아니라 실패로 기록합니다. 설정으로 막기로 한 경계를 확인하지 않고 지나갈 수 없기 때문입니다.
+- **설정이 없으면** 결과 표에 적지 않고 `참고:` 줄만 남깁니다. 종료 코드는 바뀌지 않습니다.
+
+Go와 Rust는 컴파일러가 `internal/`과 import 순환을 막으므로 따로 검사하지 않습니다.
+
 ## 실패했을 때
 
 - **검사를 약하게 만들어 통과시키지 않습니다.** 린트 규칙 끄기, `# type: ignore`·`@ts-expect-error`·`#[allow]` 추가, 테스트 건너뛰기(`skip`, `xfail`, `.only`), 엄격 옵션 해제는 고친 것이 아닙니다. 꼭 필요하면 이유와 함께 보고서에 적고 리뷰어 판단을 받습니다.
@@ -60,5 +75,6 @@ bash "${CLAUDE_SKILL_DIR}/scripts/verify.sh" <작업 디렉터리>
   pass  format  ruff format
   pass  lint    ruff check
   ...
+- 참고: <없음 | 목록>
 - 건너뛴 검사와 이유: <없음 | 목록>
 ```

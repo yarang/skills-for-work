@@ -20,7 +20,7 @@
 | 언어 | `typescript-standards`, `python-standards`, `go-standards`, `rust-standards` | 언어별 규칙 |
 | 프레임워크 | `react-standards`, `fastapi-standards`, `mcp-server`, `axum-standards`, `tauri-standards` | 프레임워크별 규칙 |
 | 도구 | `stack-detection` | 매니페스트를 보고 불러올 스킬 목록을 정함 |
-| 도구 | `verify` | 포맷·린트·타입·테스트를 한 번에 돌리는 스크립트 |
+| 도구 | `verify` | 포맷·린트·타입·테스트와, 설정이 있으면 경계·순환 검사(import-linter·dependency-cruiser)를 한 번에 돌리는 스크립트 |
 | 도구 | `security-review` | 보안 리뷰 점검표 |
 | 도구 | `repo-docs` | 저장소 문서를 코드 변경에 맞춰 갱신하는 기준 |
 | 도구 | `knowledge-sync` | 지식 저장소(wiki·Notion)에 올릴 초안을 만드는 기준 |
