@@ -10,26 +10,11 @@ Python 픽스처는 uv.lock을 두지 않습니다. uv가 실제로 가상환경
 
 from __future__ import annotations
 
-import os
 import re
-import subprocess
-from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
-
-VERIFY_SH = Path(__file__).resolve().parent.parent / "scripts" / "verify.sh"
-
-# 가짜 실행 파일 뒤에 두는 시스템 PATH. 홈 디렉터리의 도구(ruff, uv 등)가 보이지
-# 않게 해서 픽스처가 뭘 가졌는지로만 결과가 정해지게 합니다.
-SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
-
-# 세 스크립트가 다 있는 package.json: 스크립트 검사가 모두 pass여야 경계 검사
-# 결과만으로 종료 코드를 판단할 수 있습니다.
-PACKAGE_JSON = (
-    '{"name": "fixture", "scripts": {"typecheck": "tsc --noEmit", '
-    '"lint": "eslint .", "test": "vitest run"}}\n'
-)
+from verify_harness import PACKAGE_JSON, FakeTools, install_fake, write_file
 
 # Python 픽스처의 가짜 도구. mypy.ini를 두므로 타입 검사도 pass입니다.
 PYTHON_TOOLS = ("ruff", "mypy", "pytest")
@@ -41,54 +26,11 @@ DEPCRUISE_CONFIG = "module.exports = {};\n"
 # 대상 디렉터리에 있을 때 verify.sh가 depcruise를 찾는 위치.
 LOCAL_DEPCRUISE = Path("node_modules") / ".bin" / "depcruise"
 
-# 가짜 실행 파일(python3). 호출을 $CALLS_LOG에 "<이름> <인자...>" 한 줄로 남기고,
-# 이름이 $FAIL_TOOLS에 든 것만 exit 1합니다.
-# -e <코드>로 불리면 verify.sh의 package.json 스크립트 존재 확인(probe)이므로, 코드에
-# 든 스크립트 이름(s['<이름>'])을 뽑아 현재 디렉터리 package.json의 scripts에 있으면
-# 0, 없으면 1을 돌려줍니다.
-FAKE_BIN = r"""#!/usr/bin/env python3
-import json
-import os
-import re
-import sys
-
-name = os.path.basename(sys.argv[0])
-args = sys.argv[1:]
-# 인자가 없으면 이름만 남겨, "인자 없이 불렀는지"를 정확히 확인할 수 있게 합니다.
-call = (name + " " + " ".join(args)) if args else name
-with open(os.environ["CALLS_LOG"], "a", encoding="utf-8") as handle:
-    handle.write(call + "\n")
-
-if len(args) >= 2 and args[0] == "-e":
-    match = re.search(r"s\['([^']+)'\]", args[1])
-    if match:
-        try:
-            with open("package.json", encoding="utf-8") as handle:
-                scripts = json.load(handle).get("scripts") or {}
-        except (OSError, ValueError):
-            sys.exit(1)
-        sys.exit(0 if match.group(1) in scripts else 1)
-
-sys.exit(1 if name in os.environ.get("FAIL_TOOLS", "").split() else 0)
-"""
-
-
-def write_file(path: Path, content: str) -> None:
-    """path에 content를 씁니다. 상위 디렉터리가 없으면 만듭니다."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
-
 
 def append_line(path: Path, line: str) -> None:
     """path 끝에 한 줄을 더합니다. 파일이 없으면 만듭니다."""
     with path.open("a", encoding="utf-8") as handle:
         handle.write(line)
-
-
-def install_fake(path: Path) -> None:
-    """path에 가짜 실행 파일(FAKE_BIN)을 만듭니다."""
-    write_file(path, FAKE_BIN)
-    path.chmod(0o755)
 
 
 def in_summary(output: str, result: str, kind: str, name: str) -> bool:
@@ -116,43 +58,6 @@ def make_python_project(pkg: Path) -> None:
 def make_node_project(pkg: Path) -> None:
     """잠금 파일 없는 Node 픽스처. 패키지 매니저는 npm입니다."""
     write_file(pkg / "package.json", PACKAGE_JSON)
-
-
-class FakeTools:
-    """PATH 앞에 둘 가짜 실행 파일과 호출 로그."""
-
-    def __init__(self, base: Path, names: Iterable[str]) -> None:
-        self.bin_dir = base / "fake-bin"
-        self.log = base / "calls.log"
-        self.bin_dir.mkdir()
-        for name in names:
-            install_fake(self.bin_dir / name)
-
-    def run_verify(
-        self, target: Path, failing: Iterable[str] = ()
-    ) -> subprocess.CompletedProcess[str]:
-        """verify.sh를 target에서 실행합니다. failing은 호출되면 exit 1하는 가짜 이름입니다."""
-        env = dict(os.environ)
-        env["PATH"] = os.pathsep.join([str(self.bin_dir), SYSTEM_PATH])
-        env["CALLS_LOG"] = str(self.log)
-        env["FAIL_TOOLS"] = " ".join(failing)
-        return subprocess.run(
-            ["/bin/bash", str(VERIFY_SH), str(target)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env=env,
-            check=False,
-            timeout=120,
-        )
-
-    def calls(self) -> list[str]:
-        """가짜 실행 파일의 호출 로그. 한 번도 불리지 않았으면 비어 있습니다."""
-        if not self.log.exists():
-            return []
-        return self.log.read_text(encoding="utf-8").splitlines()
 
 
 @pytest.mark.parametrize(
