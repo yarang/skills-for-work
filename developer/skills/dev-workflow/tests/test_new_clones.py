@@ -143,6 +143,56 @@ def test_output_order_does_not_depend_on_report_order(repo, fake):
     ]
 
 
+def test_absolute_test_names_become_relative_and_stay_in_test_section(repo, fake):
+    # jscpd --absolute는 저장소 안 파일을 절대 경로로 적습니다. 경로 인자가 tests뿐이어도
+    # 이름은 현재 디렉터리 기준 상대 경로로 바뀌어 tests/가 빠지지 않고 테스트 절에 남습니다.
+    path, sha = repo
+    item = clone(
+        os.path.join(path, "tests", "h1.py"), os.path.join(path, "tests", "h2.py"), True
+    )
+    proc = fake.run(path, sha, "tests", report=report(item))
+    assert proc.returncode == 0, proc.stderr.decode()
+    assert proc.stdout.decode().splitlines() == [
+        HEADER.format(sha[:12]),
+        "### 리뷰 필수 (0건)",
+        "- 없음",
+        "### 테스트 (보고만, 1건)",
+        "1. tests/h1.py:1-10 = tests/h2.py:5-14" + UNIT,
+    ]
+
+
+def test_absolute_names_keep_their_directories(repo, fake):
+    # 디렉터리가 다른 두 파일이 어느 디렉터리에 있는지 출력에 남아야 합니다.
+    path, sha = repo
+    os.makedirs(os.path.join(path, "src2"))  # 경로 인자는 존재해야 합니다
+    item = clone(
+        os.path.join(path, "src", "a.py"), os.path.join(path, "src2", "x.py"), True
+    )
+    proc = fake.run(path, sha, "src", "src2", report=report(item))
+    assert proc.returncode == 1, proc.stderr.decode()
+    assert proc.stdout.decode().splitlines() == [
+        HEADER.format(sha[:12]),
+        "### 리뷰 필수 (1건)",
+        "1. src/a.py:1-10 = src2/x.py:5-14" + UNIT,
+        "### 테스트 (보고만, 0건)",
+        "- 없음",
+    ]
+
+
+def test_absolute_names_outside_cwd_are_printed_as_is(repo, fake):
+    path, sha = repo
+    item = clone("/elsewhere/a.py", "/elsewhere/b.py", True)
+    proc = fake.run(path, sha, report=report(item))
+    assert proc.returncode == 1, proc.stderr.decode()
+    assert proc.stdout.decode().splitlines() == [
+        HEADER.format(sha[:12]),
+        "### 리뷰 필수 (1건)",
+        "1. /elsewhere/a.py:1-10 = /elsewhere/b.py:5-14" + UNIT,
+        "### 테스트 (보고만, 0건)",
+        "- 없음",
+    ]
+
+
 def test_jscpd_arguments_follow_contract(repo, fake):
     path, sha = repo
     proc = fake.run(path, sha, "src", "web", report=report())
@@ -152,6 +202,7 @@ def test_jscpd_arguments_follow_contract(repo, fake):
     assert args[:output_index] == [
         "--baseline-from-ref",
         sha,
+        "--absolute",
         "--min-tokens",
         "50",
         "--min-lines",
@@ -291,3 +342,32 @@ def test_is_test_file(new_clones, path):
 )
 def test_is_not_test_file(new_clones, path):
     assert new_clones.is_test_file(path) is False
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("src/a.py", "src/a.py"),  # 상대 이름(구버전 jscpd)은 그대로
+        ("?", "?"),  # MISSING은 그대로
+        ("/elsewhere/a.py", "/elsewhere/a.py"),  # 기준 디렉터리 밖은 그대로
+    ],
+)
+def test_relative_name_keeps_names_not_under_base(new_clones, tmp_path, name, expected):
+    assert new_clones.relative_name(name, tmp_path) == expected
+
+
+def test_relative_name_makes_absolute_path_under_base_relative(new_clones, tmp_path):
+    base = tmp_path / "repo"
+    name = str(base / "src" / "nested" / "a.py")
+    assert new_clones.relative_name(name, base) == "src/nested/a.py"
+
+
+def test_relative_name_matches_when_base_is_a_symlink(new_clones, tmp_path):
+    # macOS의 /tmp → /private/tmp처럼 보고서 경로와 기준 디렉터리가 심볼릭 링크로 갈려도
+    # 양쪽을 resolve하여 같은 파일은 상대 경로로 바뀝니다.
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    assert new_clones.relative_name(str(link / "src" / "a.py"), real) == "src/a.py"
+    assert new_clones.relative_name(str(real / "src" / "a.py"), link) == "src/a.py"

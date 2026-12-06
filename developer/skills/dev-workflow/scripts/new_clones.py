@@ -13,6 +13,7 @@
 출력(stdout)은 「리뷰 필수」와 「테스트(보고만)」 두 절입니다. 한쪽이라도 테스트 파일인
 클론(판정 규칙은 is_test_file)은 테스트 절에 둡니다. 각 목록은 (첫 파일, 시작 줄, 둘째
 파일, 시작 줄) 순으로 정렬하고 건이 없으면 `- 없음`입니다.
+파일 이름은 현재 디렉터리 기준 상대 경로로 출력합니다(jscpd `--absolute` 결과를 바꿈).
 
 종료 코드:
     0   리뷰 필수 새 중복 없음 (테스트 파일 중복만 있거나 아예 없음)
@@ -159,29 +160,47 @@ def is_test_file(path: str) -> bool:
     )
 
 
-def _location(section: object) -> Location:
+def relative_name(name: str, base: Path) -> str:
+    """보고서의 파일 이름을 base 기준 상대 경로로 바꿉니다.
+
+    절대 경로가 아니거나(구버전 jscpd, MISSING) base 밖이면 그대로 돌려줍니다. macOS의
+    /tmp → /private/tmp 같은 심볼릭 링크 차이를 맞추려고 양쪽 다 resolve합니다.
+    """
+    path = Path(name)
+    if not path.is_absolute():
+        return name
+    try:
+        return path.resolve().relative_to(base.resolve()).as_posix()
+    except ValueError:
+        return name
+
+
+def _location(section: object, base: Path) -> Location:
     """firstFile·secondFile 객체를 Location으로 만듭니다. 객체가 없어도 실패하지 않습니다."""
     values: dict[str, object] = section if isinstance(section, dict) else {}
     return Location(
-        _field(values, "name"), _field(values, "start"), _field(values, "end")
+        relative_name(_field(values, "name"), base),
+        _field(values, "start"),
+        _field(values, "end"),
     )
 
 
-def parse_clone(item: dict[str, object]) -> Clone:
+def parse_clone(item: dict[str, object], base: Path) -> Clone:
     """duplicates 항목 하나를 Clone으로 만듭니다. 없는 필드는 MISSING입니다."""
     return Clone(
-        first=_location(item.get("firstFile")),
-        second=_location(item.get("secondFile")),
+        first=_location(item.get("firstFile"), base),
+        second=_location(item.get("secondFile"), base),
         lines=_field(item, "lines"),
         tokens=_field(item, "tokens"),
         format=_field(item, "format"),
     )
 
 
-def read_report(path: Path) -> list[Clone]:
+def read_report(path: Path, base: Path) -> list[Clone]:
     """jscpd JSON 보고서에서 isNew가 참인 항목만 Clone으로 만듭니다.
 
-    파일이 없으면 OSError, JSON이 깨졌으면 ValueError, 형식이 다르면 ReportError입니다.
+    파일 이름은 base 기준 상대 경로로 바꿉니다. 파일이 없으면 OSError, JSON이 깨졌으면
+    ValueError, 형식이 다르면 ReportError입니다.
     """
     data = json.loads(path.read_text(encoding="utf-8"))
     duplicates = data.get("duplicates") if isinstance(data, dict) else None
@@ -192,7 +211,7 @@ def read_report(path: Path) -> list[Clone]:
         for item in duplicates
         if isinstance(item, dict) and item.get("isNew") is True
     ]
-    return [parse_clone(item) for item in new_items]
+    return [parse_clone(item, base) for item in new_items]
 
 
 def jscpd_args(commit: str, output_dir: str, paths: list[str]) -> list[str]:
@@ -200,6 +219,7 @@ def jscpd_args(commit: str, output_dir: str, paths: list[str]) -> list[str]:
     return [
         "--baseline-from-ref",
         commit,
+        "--absolute",  # 경로 인자 기준이면 디렉터리가 빠지므로 절대 경로로 받습니다.
         "--min-tokens",
         MIN_TOKENS,
         "--min-lines",
@@ -214,10 +234,11 @@ def jscpd_args(commit: str, output_dir: str, paths: list[str]) -> list[str]:
     ]
 
 
-def run_jscpd(jscpd: str, commit: str, paths: list[str]) -> list[Clone]:
+def run_jscpd(jscpd: str, commit: str, paths: list[str], base: Path) -> list[Clone]:
     """jscpd를 임시 디렉터리에 한 번 돌리고 새 클론 목록을 돌려줍니다.
 
-    종료 코드가 0이 아니거나 보고서가 없거나 깨졌으면 UnverifiedError입니다.
+    보고서의 파일 이름은 base 기준 상대 경로로 바꿉니다. 종료 코드가 0이 아니거나 보고서가
+    없거나 깨졌으면 UnverifiedError입니다.
     """
     with tempfile.TemporaryDirectory(prefix="new-clones-") as output_dir:
         try:
@@ -232,7 +253,7 @@ def run_jscpd(jscpd: str, commit: str, paths: list[str]) -> list[Clone]:
         if proc.returncode != 0:
             raise UnverifiedError(failed, _tail(proc.stderr))
         try:
-            return read_report(Path(output_dir) / REPORT_NAME)
+            return read_report(Path(output_dir) / REPORT_NAME, base)
         except (OSError, ValueError, ReportError) as exc:
             raise UnverifiedError(
                 failed, [*_tail(proc.stderr), f"보고서를 읽지 못했습니다: {exc}"]
@@ -276,7 +297,7 @@ def run(args: list[str]) -> int:
     if jscpd is None:
         print(JSCPD_MISSING)
         return EXIT_UNVERIFIED
-    review, test = partition(run_jscpd(jscpd, commit, paths))
+    review, test = partition(run_jscpd(jscpd, commit, paths, Path.cwd()))
     print(render(sha, review, test))
     return EXIT_FOUND if review else EXIT_OK
 
