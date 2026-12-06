@@ -9,13 +9,13 @@
 | 종류 | 이름 | 하는 일 |
 |---|---|---|
 | 에이전트 | `researcher` | 기존 구현·문서·라이브러리를 조사해 결론만 돌려줌 (haiku) |
-| 에이전트 | `architect` | 작업 분해표·스킬 목록·계약·인수 조건이 담긴 설계서 작성 (opus) |
+| 에이전트 | `architect` | 작업 분해표·스킬 목록·계약·인수 조건·재사용(쓸 것·추출할 것)이 담긴 설계서 작성 (opus) |
 | 에이전트 | `tester` | 계약만 보고 인수 테스트를 먼저 쓰고 RED 확인 |
 | 에이전트 | `developer` | 지정된 스킬을 불러와 인수 테스트를 GREEN으로 |
 | 에이전트 | `reviewer` | 읽기 전용 리뷰, `관점: code` 또는 `관점: security` |
 | 에이전트 | `documenter` | 코드 변경에 맞춰 저장소 문서(README·MANUAL·CHANGELOG·ADR) 갱신, 지식 저장소 초안 작성 |
 | 절차 | `dev-workflow` | 메인 대화가 파이프라인을 진행하는 방법 (+ 경계 확인 스크립트) |
-| 공통 | `code-principles` | 불변 규칙과 구조 원칙 |
+| 공통 | `code-principles` | 불변 규칙, 구조 원칙, 캡슐화·재사용 원칙(O1~O6) |
 | 계층 | `backend-principles`, `frontend-principles` | 서비스·화면 계층 규칙 |
 | 언어 | `typescript-standards`, `python-standards`, `go-standards`, `rust-standards` | 언어별 규칙 |
 | 프레임워크 | `react-standards`, `fastapi-standards`, `mcp-server`, `axum-standards`, `tauri-standards` | 프레임워크별 규칙 |

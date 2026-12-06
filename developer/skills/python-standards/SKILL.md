@@ -57,6 +57,17 @@ description: Python 언어 표준입니다. uv·ruff·타입 검사기 툴체인
 - 경로는 `pathlib.Path`로 다룹니다.
 - 셸 명령은 `subprocess.run([...], check=True)`처럼 리스트로 넘깁니다. `shell=True`는 쓰지 않습니다.
 
+## 설계와 재사용
+
+`code-principles` 「설계: 캡슐화와 재사용」(O1~O6)의 Python 수단입니다.
+
+- **다형성**: 주입받는 의존성의 타입은 `typing.Protocol`로 정합니다(O3: 쓰는 쪽 모듈에 필요한 메서드만). `abc.ABC`는 프레임워크나 플러그인 등록이 요구할 때만 씁니다.
+- **상속·합성**: 구현 상속은 예외 계층과 프레임워크 기반 클래스(pydantic `BaseModel`, `BaseSettings` 등)에만 씁니다. mixin과 다중 상속으로 기능을 섞지 않습니다.
+- **클래스 기준(O2)**: 지킬 불변식이나 수명 있는 자원이 있으면 클래스, 데이터만이면 `dataclass`·pydantic 모델, 행위만이면 모듈 함수로 둡니다. `@staticmethod`만 모은 클래스를 만들지 않습니다.
+- **제네릭**: `requires-python`이 3.12 이상이면 PEP 695 문법(`class Repo[T]:`, `def first[T](xs: list[T]) -> T`)을, 그보다 낮으면 `TypeVar`를 씁니다.
+- **재사용 단위**: 저장소 안에서는 도메인 패키지의 `__init__.py`가 내보내는 이름만 씁니다(`__all__`로 공개 목록을 적습니다). 비공개 내부 모듈은 `_` 접두사(`_parsing.py`)로 표시합니다. 저장소 사이에서는 uv workspace 멤버나 사내 라이브러리(태그 고정)로 씁니다.
+- **추출 기준(O6)**: 작업 범위 안의 반복은 비공개 함수·`_` 내부 모듈로 모읍니다. 범위 밖 추출은 제안만 합니다.
+
 ## 테스트
 
 - pytest를 씁니다. 테스트는 `tests/` 아래에 패키지 구조를 따라 둡니다.
