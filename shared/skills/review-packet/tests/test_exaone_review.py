@@ -2,7 +2,7 @@
 
 리팩터링(llm-adapters로 이전, 설계 `docs/plans/2026-12-05-exaone-review-llm-adapters.md` §2
 「바뀌지 않는 것」) 전의 동작을 고정한다. stderr 요약 줄의 토큰 숫자는 같은 문서 §3에서
-바뀌기를 받아들였으므로 단언하지 않는다.
+바뀌기를 받아들였고, 0.1.2부터는 추론 토큰 수를 단언한다.
 스크립트는 다음 행에서 PEP 723 인라인 의존성을 갖게 되므로 `uv run --script`로 실행한다.
 """
 from __future__ import annotations
@@ -13,6 +13,7 @@ import pathlib
 import socket
 import subprocess
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -474,3 +475,85 @@ def test_plain_words_do_not_block(tmp_path, server):
     result = run_script([str(doc)], tmp_path, {"EXAONE_BASE_URL": base})
     assert result.returncode == 0, result.stderr
     assert handler.seen
+
+
+def retry_lines(stderr: str) -> list[str]:
+    """stderr에서 '재시도'로 시작하는 줄만 모은다."""
+    return [line for line in stderr.splitlines() if line.startswith("재시도")]
+
+
+def test_summary_line_reports_reasoning_tokens(tmp_path, server):
+    """1: completion_tokens_details.reasoning_tokens가 요약 줄의 토큰 수다(출력 토큰 900은 아니다)."""
+    base, handler = server
+    usage = {"completion_tokens": 900, "completion_tokens_details": {"reasoning_tokens": 77}}
+    handler.queue = [reply([delta(text="본문", finish="stop", usage=usage)])]
+    result = run_script([], tmp_path, {"EXAONE_BASE_URL": base})
+    assert result.returncode == 0, result.stderr
+    assert "토큰 77" in result.stderr
+    assert "토큰 900" not in result.stderr
+
+
+def test_summary_line_says_unknown_without_details(tmp_path, server):
+    """2: usage에 completion_tokens_details가 없으면 '토큰 알 수 없음'."""
+    base, handler = server
+    handler.queue = [
+        reply([delta(text="본문", finish="stop", usage={"completion_tokens": 900})])
+    ]
+    result = run_script([], tmp_path, {"EXAONE_BASE_URL": base})
+    assert result.returncode == 0, result.stderr
+    assert "토큰 알 수 없음" in result.stderr
+    assert "토큰 900" not in result.stderr
+
+
+def test_retry_line_reports_one_line_without_response_body(tmp_path, server):
+    """3: 429 한 번 뒤 성공 → 재시도 줄이 정확히 한 줄. 응답 본문('rate limited')은 없다."""
+    base, handler = server
+    handler.queue = [RATE_LIMITED, reply([delta(text="본문", finish="stop")])]
+    result = run_script([], tmp_path, {"EXAONE_BASE_URL": base})
+    assert result.returncode == 0, result.stderr
+    assert retry_lines(result.stderr) == [
+        "재시도 1/5: RateLimitError, 0.0초 뒤 다시 보냅니다"
+    ]
+    assert "rate limited" not in result.stderr
+
+
+def test_no_retry_line_when_first_attempt_succeeds(tmp_path, server):
+    """4: 재시도 없이 성공하면 '재시도'로 시작하는 줄이 없다."""
+    base, handler = server
+    handler.queue = [reply([delta(text="본문", finish="stop")])]
+    result = run_script([], tmp_path, {"EXAONE_BASE_URL": base})
+    assert result.returncode == 0, result.stderr
+    assert retry_lines(result.stderr) == []
+
+
+def test_connection_refused_fails_fast_without_retry(tmp_path):
+    """5: 연결 실패는 재시도하지 않는다 — 종료 코드 1, '연결 실패', 재시도 줄 없음, 10초 미만.
+
+    재시도했다면 대기만 2+4+8+16=30초라, 10초 상한으로 재시도 여부가 드러난다.
+    """
+    started = time.monotonic()
+    result = run_script(
+        [], tmp_path, {"EXAONE_BASE_URL": f"http://127.0.0.1:{free_port()}/v1"}
+    )
+    elapsed_s = time.monotonic() - started
+    assert result.returncode == 1
+    assert "연결 실패" in result.stderr
+    assert retry_lines(result.stderr) == []
+    assert elapsed_s < 10, f"{elapsed_s:.1f}초 걸림"
+
+
+def test_base_url_trailing_slash_still_reaches_chat_completions(tmp_path, server):
+    """6: EXAONE_BASE_URL 끝에 '/'가 붙어도 요청은 /v1/chat/completions로 간다."""
+    base, handler = server
+    handler.queue = [reply([delta(text="본문", finish="stop")])]
+    result = run_script([], tmp_path, {"EXAONE_BASE_URL": f"{base}/"})
+    assert result.returncode == 0, result.stderr
+    assert handler.seen[0]["path"] == "/v1/chat/completions"
+
+
+def test_script_pins_012_and_drops_workaround_imports():
+    """7: llm-adapters-v0.1.2에 고정돼 있고 logging·dataclasses import가 없다(정적 확인)."""
+    source = SCRIPT.read_text()
+    assert "llm-adapters-v0.1.2" in source
+    assert "import logging" not in source
+    assert "from dataclasses import" not in source

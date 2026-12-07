@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["llm-adapters"]
 # [tool.uv.sources]
-# llm-adapters = { git = "https://github.com/yarang/libs-py", tag = "llm-adapters-v0.1.0", subdirectory = "packages/llm-adapters" }
+# llm-adapters = { git = "https://github.com/yarang/libs-py", tag = "llm-adapters-v0.1.2", subdirectory = "packages/llm-adapters" }
 # ///
 """EXAONE API(K-EXAONE)로 검토 꾸러미를 보내 결과를 받는 실행기.
 
@@ -25,13 +25,11 @@ EXAONE_API_KEY= 줄 한 줄만 읽는다(다른 줄은 읽지 않는다).
 from __future__ import annotations
 
 import argparse
-import logging
 import os
 import pathlib
 import re
 import subprocess
 import sys
-from dataclasses import replace
 from typing import NoReturn
 
 from llm_adapters import (
@@ -43,6 +41,7 @@ from llm_adapters import (
     LLMError,
     LLMTimeoutError,
     MissingCredentialError,
+    RetryEvent,
     RetryExhaustedError,
     RetryPolicy,
     StreamProtocolError,
@@ -51,12 +50,14 @@ from llm_adapters import (
 
 CONTEXT_LIMIT = 524_288  # 입력 + max_tokens 상한(토큰)
 MAX_RETRIES = 5
-# 429만 재시도한다(5xx는 하지 않는다). 대기는 Retry-After 또는 2**n초(2, 4, 8, …), 상한 60초.
+# 429만 재시도한다(5xx·연결 실패는 하지 않는다). 대기는 Retry-After 또는 2**n초(2, 4, 8, …), 상한 60초.
+# 이 스크립트는 CLI라 연결 실패는 기다리지 않고 바로 끝낸다(빠른 실패). 사람이 주소·네트워크를 고쳐 다시 부른다.
 RETRY = RetryPolicy(
     max_attempts=MAX_RETRIES,
     base_delay_s=2.0,
     max_delay_s=60.0,
     retry_on_status=frozenset({429}),
+    retry_on_connect=False,
 )
 SYSTEM = (
     "당신은 독립 리뷰어입니다. 구현한 쪽과 문맥을 공유하지 않는 독립된 눈으로 검토합니다.\n"
@@ -166,24 +167,26 @@ def resolve_model() -> str:
     return model
 
 
-def make_client(key: str, model: str) -> ChatClient:
-    """EXAONE 프리셋에 환경변수 EXAONE_BASE_URL을 덮어써 클라이언트를 만든다."""
-    spec = EXAONE
-    if base_url := os.environ.get("EXAONE_BASE_URL"):
-        spec = replace(spec, base_url=base_url)
-    return ChatClient.from_provider(spec, key, model=model, retry=RETRY)
+def make_client(key: str, model: str, base_url: str | None) -> ChatClient:
+    """EXAONE 프리셋으로 클라이언트를 만든다. base_url이 있으면 프리셋 주소 대신 쓴다.
 
-
-def report_retries() -> None:
-    """라이브러리가 재시도할 때 그 사실을 stderr에 알린다(긴 대기 중임을 보여 준다).
-
-    진입점에서 한 번만 부른다.
+    설정(환경변수)은 진입점에서 한 번 읽어 인자로 받는다. 여기서는 읽지 않는다.
     """
-    logger = logging.getLogger("llm_adapters")
-    handler = logging.StreamHandler(sys.stderr)
-    handler.setFormatter(logging.Formatter("%(message)s"))
-    logger.addHandler(handler)
-    logger.setLevel(logging.DEBUG)
+    return ChatClient.from_provider(
+        EXAONE, key, model=model, base_url=base_url, retry=RETRY, on_retry=report_retry
+    )
+
+
+def report_retry(event: RetryEvent) -> None:
+    """라이브러리가 재시도로 기다리기 직전에 부른다. 긴 대기 중임을 stderr에 한 줄로 알린다.
+
+    오류 종류만 적고 오류 본문(error.detail)이나 키는 넣지 않는다. stdout에는 쓰지 않는다.
+    """
+    print(
+        f"재시도 {event.attempt}/{event.max_attempts}: {type(event.error).__name__}, "
+        f"{event.delay_s:.1f}초 뒤 다시 보냅니다",
+        file=sys.stderr,
+    )
 
 
 def review(
@@ -208,13 +211,16 @@ def review(
 def write_report(out: str, model: str, result: ChatResult) -> None:
     """결과를 Markdown 파일로 쓰고 요약을 stderr에 남긴다.
 
-    추론 토큰 칸은 라이브러리 v0.1의 Usage에 없어 출력 토큰(completion_tokens)을 적는다.
+    요약 줄의 토큰 수는 추론 토큰(Usage.reasoning_tokens)이다. provider가
+    completion_tokens_details.reasoning_tokens를 주지 않으면 None이고, 그때는 '알 수 없음'을 적는다.
     """
     pathlib.Path(out).write_text(f"# EXAONE({model}) 검토\n\n{result.content}\n")
     finish = result.finish_reason or ""
+    tokens = result.usage.reasoning_tokens
+    tokens_text = "알 수 없음" if tokens is None else str(tokens)
     print(
         f"{out}: {len(result.content)}자, 추론 {len(result.reasoning)}자(토큰 "
-        f"{result.usage.completion_tokens}), finish={finish}",
+        f"{tokens_text}), finish={finish}",
         file=sys.stderr,
     )
     if finish == "length":
@@ -262,8 +268,8 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     a = parse_args()
-    report_retries()
     model = resolve_model()
+    base_url = os.environ.get("EXAONE_BASE_URL") or None
     inputs = collect_inputs(a)
     if not a.allow_secret_like:
         hits = [hit for label, text in inputs for hit in scan_secrets(label, text)]
@@ -287,10 +293,11 @@ def main() -> None:
         )
     try:
         key = resolve_api_key(EXAONE, environ=os.environ, env_file=env_file_path())
-        result = review(make_client(key, model), content, a.max_tokens, a.effort)
     except LLMError as e:
         exit_for(e)
-    write_report(a.out, model, result)
+    client = make_client(key, model, base_url)
+    result = review(client, content, a.max_tokens, a.effort)
+    write_report(a.out, client.model, result)
 
 
 if __name__ == "__main__":

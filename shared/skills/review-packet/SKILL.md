@@ -98,5 +98,5 @@ uv run --script "${CLAUDE_SKILL_DIR}/scripts/exaone_review.py" \
 
 - **전송 직전에 키 형식 비밀값을 검사합니다**(⑦절 「보내지 않는 것」의 기계 안전장치). `sk-…`, `AKIA…`, `ghp_…`, `xox[bpas]-…`, PEM 프라이빗 키, `*_API_KEY=`/`*_TOKEN=`/`*_SECRET=`에 16자 이상 값. 걸리면 어느 입력의 몇 번째 줄인지만 stderr에 적고(값은 어디에도 적지 않습니다) 종료 코드 3으로 멈춥니다. 사람이 안전함을 확인했으면 `--allow-secret-like`로 넘깁니다. 일반 단어(`token`, `password`)만으로는 걸리지 않습니다.
 - 첨부 파일과 diff는 **줄 번호를 붙여** 보냅니다. 지적에 `파일:줄`을 달라고 꾸러미의 출력 형식에 적어 둡니다.
-- 429는 `Retry-After`를 따르거나 지수 백오프로 최대 5회 재시도합니다. 그 밖의 HTTP 오류는 종료 코드 1로 끝납니다.
-- 결과 파일에 검토 본문을 쓰고, stderr에 모델·추론 글자 수·`finish_reason`을 적습니다. `finish_reason`이 `length`면 답이 잘렸다는 경고가 나옵니다 — `--max-tokens`를 늘리거나 `--effort`를 낮춥니다.
+- 429는 `Retry-After`를 따르거나 지수 백오프로 최대 5회 재시도합니다. 그 밖의 HTTP 오류는 종료 코드 1로 끝납니다. 연결 실패는 재시도하지 않고 바로 종료 코드 1로 끝납니다. 재시도할 때마다 stderr에 `재시도 n/5: …` 줄이 나옵니다.
+- 결과 파일에 검토 본문을 쓰고, stderr에 추론 글자 수·추론 토큰 수(provider가 주지 않으면 「알 수 없음」)·`finish_reason`을 적습니다. `finish_reason`이 `length`면 답이 잘렸다는 경고가 나옵니다 — `--max-tokens`를 늘리거나 `--effort`를 낮춥니다.
