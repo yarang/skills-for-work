@@ -2,7 +2,7 @@
 # verify.sh — 대상 디렉터리의 매니페스트를 보고 포맷·린트·타입·테스트 검사를 돌립니다.
 #
 # 사용법: verify.sh [대상 디렉터리]
-# 종료 코드: 0 통과, 1 차단, 2 사용법 오류(디렉터리·매니페스트 없음)
+# 종료 코드: 0 통과, 1 차단, 2 사용법 오류(디렉터리 없음, 또는 매니페스트도 스크립트도 없음)
 #
 # macOS 기본 bash(3.2)에서도 돌도록 연관 배열과 빈 배열 펼치기를 쓰지 않습니다.
 set -uo pipefail
@@ -283,6 +283,143 @@ check_rust() {
   fi
 }
 
+# ── 스크립트 폴더(매니페스트 없음) ──────────────────────────────────────────────
+# 플러그인 스킬 폴더처럼 SKILL.md, scripts/*.py|*.sh, tests/test_*.py만 있고 매니페스트가
+# 없는 곳을 검사합니다. main이 매니페스트가 없을 때만 들어옵니다.
+
+# 매니페스트 파일. check_node·check_python·check_go·check_rust가 보는 파일과 같아야 합니다.
+# 매니페스트 종류를 더하면 그 함수들과 이 배열을 함께 고칩니다.
+MANIFESTS=(package.json pyproject.toml requirements.txt go.mod Cargo.toml)
+
+# has_manifest — 매니페스트가 하나라도 있으면 0. 매니페스트가 있으면 스크립트 폴더로
+# 검사하지 않습니다(출력이 바뀌지 않게).
+has_manifest() {
+  local f
+  for f in "${MANIFESTS[@]}"; do
+    [ -f "$f" ] && return 0
+  done
+  return 1
+}
+
+# manifest_names — 매니페스트 이름을 ", "로 이어 붙여 출력합니다(종료 코드 2 메시지용).
+# ${MANIFESTS[*]}는 구분자가 IFS에 달려 있어 쓰지 않습니다.
+manifest_names() {
+  local out="" f
+  for f in "${MANIFESTS[@]}"; do
+    out="${out:+$out, }$f"
+  done
+  echo "$out"
+}
+
+# find_scripts — 검사할 스크립트(.py, .sh)를 한 줄에 하나씩 ./ 로 시작하는 경로로 정렬해
+# 출력합니다. 이름이 .으로 시작하는 디렉터리(.git, .venv 등 — 시작점 .은 제외), __pycache__,
+# node_modules는 들어가지 않습니다(-prune). 파일 이름에 공백이 없다고 가정합니다.
+# LC_ALL=C로 두어 정렬 순서가 지역 설정에 따라 바뀌지 않게 합니다.
+find_scripts() {
+  find . -type d \( -name '.*' ! -name '.' -o -name '__pycache__' -o -name 'node_modules' \) -prune -o \
+    -type f \( -name '*.py' -o -name '*.sh' \) -print | LC_ALL=C sort
+}
+
+# count_lines <한 줄에 하나씩 놓인 목록> — 목록의 줄 수. 비어 있으면 0.
+count_lines() { grep -c . <<< "$1"; }
+
+# has_test_file <.py 파일 목록> — test_*.py 또는 *_test.py가 하나라도 있으면 0.
+has_test_file() { grep -Eq '(^|/)(test_[^/]*|[^/]*_test)\.py$' <<< "$1"; }
+
+# script_tool이 도구를 고를 수 없을 때 출력하는 값.
+NO_TOOL="없음"
+
+# script_tool <이름> — 스크립트 폴더 검사에 쓸 도구 실행 명령을 출력합니다.
+# PATH에 있으면 그 실행 파일, 없고 uv가 있으면 uv run --no-project --with <이름> <이름>
+# (저장소의 테스트 실행 관례와 같은 격리 실행), 둘 다 없으면 $NO_TOOL. 출력만 하고 판단은
+# 호출하는 쪽이 합니다. 기존 $run처럼 따옴표 없이 펼쳐 씁니다.
+script_tool() {
+  if has "$1"; then
+    echo "$1"
+  elif has uv; then
+    echo "uv run --no-project --with $1 $1"
+  else
+    echo "$NO_TOOL"
+  fi
+}
+
+# check_scripts_mypy — 스크립트 폴더의 타입 검사. mypy.ini 또는 .mypy.ini가 있을 때만
+# 돌립니다. 스크립트는 PEP 723 인라인 의존성을 갖는 경우가 많아 설정 없이 mypy를 돌리면
+# import 오류만 나고, 프로젝트와 달리 [tool.mypy]를 둘 매니페스트가 없습니다.
+# 설정이 있는데 도구가 없으면 skip이 아니라 실패입니다(경계·순환 검사와 같은 규칙).
+check_scripts_mypy() {
+  if ! [ -f mypy.ini ] && ! [ -f .mypy.ini ]; then
+    note "타입 검사 설정 없음 (스크립트 폴더: mypy.ini를 두면 검사)"
+    return 0
+  fi
+  local tool
+  tool="$(script_tool mypy)"
+  if [ "$tool" = "$NO_TOOL" ]; then
+    fail_check "mypy" type "설정은 있으나 mypy·uv가 모두 없음"
+  else
+    run_check "mypy" type $tool .
+  fi
+}
+
+# check_scripts_pytest <.py 파일 목록> — 테스트 파일이 하나 이상일 때만 돌립니다.
+# 테스트 없는 스크립트를 통과시키지 않으므로 없으면 skip입니다(지금 정책상 차단).
+check_scripts_pytest() {
+  if ! has_test_file "$1"; then
+    skip_check "pytest" test "테스트 파일 없음"
+    return 0
+  fi
+  local tool
+  tool="$(script_tool pytest)"
+  if [ "$tool" = "$NO_TOOL" ]; then
+    skip_check "pytest" test "pytest·uv가 모두 없음"
+  else
+    run_check "pytest" test $tool -q
+  fi
+}
+
+# check_scripts_python <.py 파일 목록> — 스크립트 폴더의 Python 검사. check_scripts 안에서만
+# 부릅니다. import-linter(경계·순환 검사)는 보지 않습니다.
+check_scripts_python() {
+  local ruff
+  ruff="$(script_tool ruff)"
+  if [ "$ruff" = "$NO_TOOL" ]; then
+    skip_check "ruff" lint "ruff·uv가 모두 없음"
+  else
+    run_check "ruff format" format $ruff format --check .
+    run_check "ruff check" lint $ruff check .
+  fi
+  check_scripts_mypy
+  check_scripts_pytest "$1"
+}
+
+# check_scripts_shell <.sh 파일 목록> — 스크립트 폴더의 셸 검사. check_scripts 안에서만
+# 부릅니다. bash -n은 파일마다 돌리고 하나라도 실패하면 한 건으로 실패입니다.
+# -S warning이라 info·style 지적은 막지 않습니다. shellcheck는 파이썬 도구가 아니라
+# uv로 받지 않고 PATH에 있을 때만 씁니다.
+check_scripts_shell() {
+  run_check "bash -n" lint sh -c 'for f in "$@"; do bash -n "$f" || exit 1; done' bash $1
+  if has shellcheck; then
+    run_check "shellcheck" lint shellcheck -S warning $1
+  else
+    skip_check "shellcheck" lint "shellcheck가 없음"
+  fi
+}
+
+# check_scripts — 매니페스트가 없는 스크립트 폴더 검사. main이 매니페스트가 없을 때만
+# 부릅니다. .py 또는 .sh이 하나 이상이어야 모드에 들어가고, 없으면 아무것도 기록하지
+# 않아 종료 코드 2가 됩니다.
+check_scripts() {
+  local all py_files sh_files
+  all="$(find_scripts)"
+  [ -n "$all" ] || return 0
+  py_files="$(grep '\.py$' <<< "$all")"
+  sh_files="$(grep '\.sh$' <<< "$all")"
+  note "매니페스트 없음 — 스크립트 폴더로 검사합니다 (Python $(count_lines "$py_files")개, 셸 $(count_lines "$sh_files")개)"
+  [ -n "$py_files" ] && check_scripts_python "$py_files"
+  [ -n "$sh_files" ] && check_scripts_shell "$sh_files"
+  return 0
+}
+
 print_summary() {
   echo
   echo "## 검증 요약: $(pwd)"
@@ -323,9 +460,13 @@ main() {
   check_python
   check_go
   check_rust
+  # 매니페스트가 없을 때만 스크립트 폴더로 검사합니다(매니페스트가 있으면 출력이 그대로).
+  if ! has_manifest; then
+    check_scripts
+  fi
 
   if [ "${#NAMES[@]}" -eq 0 ]; then
-    echo "매니페스트(package.json, pyproject.toml, requirements.txt, go.mod, Cargo.toml)가 없습니다: $(pwd)" >&2
+    echo "매니페스트($(manifest_names))도 검사할 스크립트(.py, .sh)도 없습니다: $(pwd)" >&2
     exit 2
   fi
 
