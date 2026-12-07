@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["llm-adapters"]
 # [tool.uv.sources]
-# llm-adapters = { git = "https://github.com/yarang/libs-py", tag = "llm-adapters-v0.1.2", subdirectory = "packages/llm-adapters" }
+# llm-adapters = { git = "https://github.com/yarang/libs-py", tag = "llm-adapters-v0.1.3", subdirectory = "packages/llm-adapters" }
 # ///
 """EXAONE API(K-EXAONE)로 검토 꾸러미를 보내 결과를 받는 실행기.
 
@@ -183,7 +183,7 @@ def report_retry(event: RetryEvent) -> None:
     오류 종류만 적고 오류 본문(error.detail)이나 키는 넣지 않는다. stdout에는 쓰지 않는다.
     """
     print(
-        f"재시도 {event.attempt}/{event.max_attempts}: {type(event.error).__name__}, "
+        f"재시도 {event.attempt}/{event.max_attempts}: {event.error_kind}, "
         f"{event.delay_s:.1f}초 뒤 다시 보냅니다",
         file=sys.stderr,
     )

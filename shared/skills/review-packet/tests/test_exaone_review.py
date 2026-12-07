@@ -551,9 +551,12 @@ def test_base_url_trailing_slash_still_reaches_chat_completions(tmp_path, server
     assert handler.seen[0]["path"] == "/v1/chat/completions"
 
 
-def test_script_pins_012_and_drops_workaround_imports():
-    """7: llm-adapters-v0.1.2에 고정돼 있고 logging·dataclasses import가 없다(정적 확인)."""
+def test_script_pins_013_and_drops_workaround_imports():
+    """7: llm-adapters-v0.1.3에 고정돼 있고 우회 코드(logging·dataclasses import,
+    오류 클래스 이름 직접 꺼내기)가 없다(정적 확인)."""
     source = SCRIPT.read_text()
-    assert "llm-adapters-v0.1.2" in source
+    assert "llm-adapters-v0.1.3" in source
+    assert "event.error_kind" in source
+    assert "type(event.error).__name__" not in source
     assert "import logging" not in source
     assert "from dataclasses import" not in source
