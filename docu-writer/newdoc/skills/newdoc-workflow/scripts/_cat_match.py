@@ -3,13 +3,26 @@
 계약: docs/design.md §9.3, docs/briefs/brief_newdoc.md N2 `match`.
 순서: 고정 항목(사용자 → 플러그인, 카탈로그 순서) → `themes.<형식>.default` → none.
 """
+
 from pathlib import Path
 
 from _cat_load import CatalogError, Catalog, Item, normalize, resolve
 
 ROUTE_KEYS = (
-    "route", "format", "doc_type", "theme", "catalog_id", "file", "profile", "reference_doc",
-    "tokens", "preset", "template_path", "pack_path", "catalog_source", "mode",
+    "route",
+    "format",
+    "doc_type",
+    "theme",
+    "catalog_id",
+    "file",
+    "profile",
+    "reference_doc",
+    "tokens",
+    "preset",
+    "template_path",
+    "pack_path",
+    "catalog_source",
+    "mode",
 )
 
 
@@ -34,8 +47,14 @@ def _fixed_route(route: dict, item: Item) -> tuple[dict, list[str]]:
     label = f"고정 항목 {item.key}"
     file = _path(item.catalog, label, item.entry, "file")
     profile = _path(item.catalog, label, item.entry, "profile")
-    route.update(route="fixed", catalog_id=item.key, file=file, profile=profile,
-                 catalog_source=item.catalog.source, mode=item.entry.get("mode", "sample"))
+    route.update(
+        route="fixed",
+        catalog_id=item.key,
+        file=file,
+        profile=profile,
+        catalog_source=item.catalog.source,
+        mode=item.entry.get("mode", "sample"),
+    )
     return route, [p for p in (file, profile) if p]
 
 
@@ -68,10 +87,14 @@ def _theme_route(route: dict, item: Item, doc_type: str) -> tuple[dict, list[str
 
 def _matches(item: Item, fmt: str, wanted: str) -> bool:
     entry = item.entry
-    return entry.get("format") == fmt and any(normalize(d) == wanted for d in entry.get("doc_type", []))
+    return entry.get("format") == fmt and any(
+        normalize(d) == wanted for d in entry.get("doc_type", [])
+    )
 
 
-def choose(fixed: list[Item], themes: dict[str, Item], fmt: str, doc_type: str) -> tuple[dict, list[str]]:
+def choose(
+    fixed: list[Item], themes: dict[str, Item], fmt: str, doc_type: str
+) -> tuple[dict, list[str]]:
     """(route.json 내용, 보호할 경로 목록)."""
     wanted = normalize(doc_type)
     route = empty_route(fmt, doc_type)

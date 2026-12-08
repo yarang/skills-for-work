@@ -2,6 +2,7 @@
 
 스타일 상속을 따라가도 값이 없으면 짐작하지 않고 비운 뒤 경고를 남깁니다.
 """
+
 import re
 
 from _pe_common import emu_to_mm, line_marker, paper_size, unique
@@ -9,8 +10,14 @@ from _pe_docx import grid_rows, heading_level, own_paragraphs, para_text, w
 
 NUMBER_RE = re.compile(r"^[-+]?[\d,]+(?:\.\d+)?\s*[%건원명개회]?$")
 NUM_FMT_SAMPLE = {
-    "decimal": "1", "ganada": "가", "chosung": "ㄱ", "upperRoman": "Ⅰ", "lowerRoman": "i",
-    "upperLetter": "A", "lowerLetter": "a", "decimalEnclosedCircle": "①",
+    "decimal": "1",
+    "ganada": "가",
+    "chosung": "ㄱ",
+    "upperRoman": "Ⅰ",
+    "lowerRoman": "i",
+    "upperLetter": "A",
+    "lowerLetter": "a",
+    "decimalEnclosedCircle": "①",
 }
 
 
@@ -58,7 +65,11 @@ def line_spacing(style):
     while s is not None:
         value = s.paragraph_format.line_spacing
         if value is not None:
-            return int(round(value * 100)) if isinstance(value, float) else f"{value.pt:g}pt"
+            return (
+                int(round(value * 100))
+                if isinstance(value, float)
+                else f"{value.pt:g}pt"
+            )
         s = s.base_style
     return ""
 
@@ -68,7 +79,11 @@ def style_token(doc, style, key, warnings):
     font, pt, bold, s = "", None, None, style
     while s is not None:
         font = font or style_font_name(s)
-        pt = pt if pt is not None else (s.font.size.pt if s.font.size is not None else None)
+        pt = (
+            pt
+            if pt is not None
+            else (s.font.size.pt if s.font.size is not None else None)
+        )
         bold = bold if bold is not None else s.font.bold
         s = s.base_style
     def_font, def_pt = doc_defaults(doc)
@@ -77,8 +92,12 @@ def style_token(doc, style, key, warnings):
         warnings.append(f"design.type.{key}.font: 테마 서체라 이름을 확인 못 해 비움")
     if pt is None:
         warnings.append(f"design.type.{key}.pt: 크기를 확인 못 해 비움")
-    return {"font": font, "pt": float(pt) if pt is not None else "",
-            "bold": bool(bold), "line_spacing": line_spacing(style)}
+    return {
+        "font": font,
+        "pt": float(pt) if pt is not None else "",
+        "bold": bool(bold),
+        "line_spacing": line_spacing(style),
+    }
 
 
 def used_heading_styles(doc):
@@ -108,7 +127,11 @@ def text_color(doc, warnings) -> str:
 
     s = doc.styles.default(WD_STYLE_TYPE.PARAGRAPH)
     while s is not None:
-        rgb = s.font.color.rgb if s.font.color is not None and s.font.color.type is not None else None
+        rgb = (
+            s.font.color.rgb
+            if s.font.color is not None and s.font.color.type is not None
+            else None
+        )
         if rgb is not None:
             return f"#{rgb}"
         s = s.base_style
@@ -211,18 +234,25 @@ def auto_markers(doc):
             continue
         num_id = num_pr.find(w("numId"))
         ilvl = num_pr.find(w("ilvl"))
-        found.append((int(num_id.get(w("val"))) if num_id is not None else 0,
-                      int(ilvl.get(w("val"))) if ilvl is not None else 0))
+        found.append(
+            (
+                int(num_id.get(w("val"))) if num_id is not None else 0,
+                int(ilvl.get(w("val"))) if ilvl is not None else 0,
+            )
+        )
     ordered = sorted(set(found), key=lambda pair: (pair[1], pair[0]))
     return [lookup_marker(numbering_el, num_id, ilvl) for num_id, ilvl in ordered]
 
 
 def lookup_marker(numbering_el, num_id: int, ilvl: int) -> str:
-    abstract = numbering_el.xpath(f'./w:num[@w:numId="{int(num_id)}"]/w:abstractNumId/@w:val')
+    abstract = numbering_el.xpath(
+        f'./w:num[@w:numId="{int(num_id)}"]/w:abstractNumId/@w:val'
+    )
     if not abstract:
         return ""
     lvls = numbering_el.xpath(
-        f'./w:abstractNum[@w:abstractNumId="{int(abstract[0])}"]/w:lvl[@w:ilvl="{int(ilvl)}"]')
+        f'./w:abstractNum[@w:abstractNumId="{int(abstract[0])}"]/w:lvl[@w:ilvl="{int(ilvl)}"]'
+    )
     return lvl_marker(lvls[0]) if lvls else ""
 
 

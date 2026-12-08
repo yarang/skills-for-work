@@ -4,6 +4,7 @@
 default.docx에서 토큰을 다시 뽑아 default.tokens.yaml과 비교하고, 플러그인 카탈로그가
 check를 통과하는지, pandoc 변환 결과가 styles_allowed·A4를 지키는지 봅니다.
 """
+
 import importlib.util
 import shutil
 import subprocess
@@ -82,9 +83,16 @@ def _extract(document) -> dict:
     sec = document.sections[0]
     portrait = sec.page_height > sec.page_width
     page = {
-        "size": "A4" if (_mm(sec.page_width), _mm(sec.page_height)) in ((210, 297), (297, 210)) else None,
+        "size": "A4"
+        if (_mm(sec.page_width), _mm(sec.page_height)) in ((210, 297), (297, 210))
+        else None,
         "orientation": "portrait" if portrait else "landscape",
-        "margins_mm": [_mm(sec.top_margin), _mm(sec.bottom_margin), _mm(sec.left_margin), _mm(sec.right_margin)],
+        "margins_mm": [
+            _mm(sec.top_margin),
+            _mm(sec.bottom_margin),
+            _mm(sec.left_margin),
+            _mm(sec.right_margin),
+        ],
     }
     kinds = {"body": _style_type(document, "Body Text")}
     kinds.update({key: _style_type(document, name) for name, key in LEVELS.items()})
@@ -106,10 +114,15 @@ def _norm(value):
         return {k: _norm(v) for k, v in value.items()}
     if isinstance(value, list):
         return [_norm(v) for v in value]
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else value
+    return (
+        float(value)
+        if isinstance(value, (int, float)) and not isinstance(value, bool)
+        else value
+    )
 
 
 # --- 1 재추출 ---------------------------------------------------------------------
+
 
 def test_tokens_match_docx(document, tokens):
     got = _extract(document)
@@ -142,6 +155,7 @@ def test_styles_allowed_exist(document, tokens):
 
 # --- 2 카탈로그 -------------------------------------------------------------------
 
+
 def test_plugin_catalog_check():
     proc = uv(CATALOG, "check", TEMPLATES / "catalog.yaml")
     assert proc.returncode == 0, proc.stdout + proc.stderr
@@ -153,8 +167,12 @@ def test_plugin_catalog_content():
     assert data == {
         "catalog_version": 1,
         "themes": {
-            "docx": {"default": {"reference_doc": "themes/docx/default.docx",
-                                 "tokens": "themes/docx/default.tokens.yaml"}},
+            "docx": {
+                "default": {
+                    "reference_doc": "themes/docx/default.docx",
+                    "tokens": "themes/docx/default.tokens.yaml",
+                }
+            },
             "hwpx": {"default": {"preset_map": {p: p for p in presets}}},
             "md": {},
         },
@@ -198,16 +216,24 @@ def test_pandoc_output_obeys_tokens(tmp_path, tokens):
     src = tmp_path / "in.md"
     src.write_text(SAMPLE, encoding="utf-8")
     out = tmp_path / "out.docx"
-    proc = subprocess.run([PANDOC, str(src), "-o", str(out), "--reference-doc", str(DOCX)],
-                          capture_output=True, text=True, timeout=120)
+    proc = subprocess.run(
+        [PANDOC, str(src), "-o", str(out), "--reference-doc", str(DOCX)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
     assert proc.returncode == 0, proc.stderr
     result = docx.Document(str(out))
     used = _paragraph_styles(result)
     assert used <= set(tokens["styles_allowed"]), used - set(tokens["styles_allowed"])
     sec = result.sections[0]
     assert (_mm(sec.page_width), _mm(sec.page_height)) == (210, 297)
-    assert [_mm(sec.top_margin), _mm(sec.bottom_margin),
-            _mm(sec.left_margin), _mm(sec.right_margin)] == tokens["page"]["margins_mm"]
+    assert [
+        _mm(sec.top_margin),
+        _mm(sec.bottom_margin),
+        _mm(sec.left_margin),
+        _mm(sec.right_margin),
+    ] == tokens["page"]["margins_mm"]
 
 
 # --- 4 build_default.py 오류 처리 --------------------------------------------------
@@ -291,8 +317,12 @@ def test_save_new_removes_partial_docx(tmp_path, monkeypatch):
     """리뷰 3차 M10: 「x」로 연 뒤 쓰다 실패하면 반쯤 쓴 DOCX를 남기지 않습니다."""
     mod = _build_default_module()
     real_open = open
-    monkeypatch.setattr(mod, "open", lambda f, m="r", *a, **k: _HalfWriter(real_open(f, m, *a, **k)),
-                        raising=False)
+    monkeypatch.setattr(
+        mod,
+        "open",
+        lambda f, m="r", *a, **k: _HalfWriter(real_open(f, m, *a, **k)),
+        raising=False,
+    )
     out = tmp_path / "default.docx"
     with pytest.raises(OSError):
         mod.save_new(docx.Document(), out)

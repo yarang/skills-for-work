@@ -1,11 +1,20 @@
 """check: 프로파일을 견본·표 목록에 대어 기계적으로 점검 (SKILL.md 「check가 보는 것」)."""
+
 import re
 from pathlib import Path
 
 import yaml
 
-from _pe_common import (MIN_SAMPLE_LEN, UsageError, detect_format, format_module, no_space,
-                        placeholder_only, sha256_of, yaml_error_brief)
+from _pe_common import (
+    MIN_SAMPLE_LEN,
+    UsageError,
+    detect_format,
+    format_module,
+    no_space,
+    placeholder_only,
+    sha256_of,
+    yaml_error_brief,
+)
 
 MODES = ("sample", "form", "update", "new")
 SECTION_KEYS = ("id", "title", "level", "anchor", "kind", "required", "guide", "length")
@@ -46,7 +55,9 @@ def check_header(prof, source: Path, fails):
     if prof.get("profile_version") != 1:
         fails.append(f"profile_version이 1이 아님: {prof.get('profile_version')!r}")
     if prof.get("mode") not in MODES:
-        fails.append(f"mode가 sample·form·update·new 가운데 하나가 아님: {prof.get('mode')!r}")
+        fails.append(
+            f"mode가 sample·form·update·new 가운데 하나가 아님: {prof.get('mode')!r}"
+        )
     src = prof.get("source") if isinstance(prof.get("source"), dict) else {}
     if src.get("sha256") != sha256_of(source):
         fails.append("source.sha256이 견본 파일의 실제 값과 다름")
@@ -112,10 +123,14 @@ def check_anchors(sections, source: Path, fmt: str, fails):
             continue
         pos = resolve(anchor.strip())
         if pos is None:
-            fails.append(f"{s.get('id') or f'섹션 {i}'}: anchor {anchor}를 견본에서 찾지 못함")
+            fails.append(
+                f"{s.get('id') or f'섹션 {i}'}: anchor {anchor}를 견본에서 찾지 못함"
+            )
             continue
         if last is not None and pos <= last:
-            fails.append(f"{s.get('id') or f'섹션 {i}'}: anchor {anchor}가 앞 섹션보다 앞에 있음 (문서 순서)")
+            fails.append(
+                f"{s.get('id') or f'섹션 {i}'}: anchor {anchor}가 앞 섹션보다 앞에 있음 (문서 순서)"
+            )
         last = pos
 
 
@@ -150,7 +165,9 @@ def check_locators(prof, tables, fails):
             for m in T_LOC_RE.finditer(text):
                 problem = locator_problem(m, tables)
                 if problem:
-                    fails.append(f"{root}: {m.group(0).lstrip('/')} — {problem}")  # 글 전체가 아니라 locator만
+                    fails.append(
+                        f"{root}: {m.group(0).lstrip('/')} — {problem}"
+                    )  # 글 전체가 아니라 locator만
 
 
 def field_problem(field, fmt: str = "") -> str:
@@ -158,7 +175,11 @@ def field_problem(field, fmt: str = "") -> str:
     if not isinstance(field, dict):
         return "사전이 아님"
     # MD 앞머리 키는 locator 문법이 없어 profile_extract가 locator를 비워 냅니다 — MD만 빈 locator 허용
-    keys = [k for k in FIELD_KEYS if not (fmt == "md" and k == "locator" and field.get(k) == "")]
+    keys = [
+        k
+        for k in FIELD_KEYS
+        if not (fmt == "md" and k == "locator" and field.get(k) == "")
+    ]
     absent = [k for k in keys if k not in field or missing(field[k])]
     if absent:
         return f"칸이 없거나 비어 있음 — {', '.join(absent)}"
@@ -189,7 +210,11 @@ def check_fields(fields, fails, fmt: str = ""):
     for i, field in enumerate(fields, 1):
         problem = field_problem(field, fmt)
         if problem:
-            fid = field.get("id") if isinstance(field, dict) and isinstance(field.get("id"), str) else ""
+            fid = (
+                field.get("id")
+                if isinstance(field, dict) and isinstance(field.get("id"), str)
+                else ""
+            )
             fails.append(f"fields {fid or f'{i}번째'}: {problem}")
 
 
@@ -211,7 +236,9 @@ def check_mode(prof, sections, fails, fmt: str = ""):
     else:
         unknown = [t for t in targets if t not in ids]
         if unknown:
-            fails.append(f"update.sections에 없는 섹션 id: {', '.join(map(str, unknown))}")
+            fails.append(
+                f"update.sections에 없는 섹션 id: {', '.join(map(str, unknown))}"
+            )
     requests = update.get("requests")
     if not isinstance(requests, list) or not requests:
         fails.append("update 모드인데 update.requests가 비어 있음")
@@ -267,7 +294,9 @@ def run_check(profile_path: Path, source: Path, tables_path):
     try:
         prof = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
     except OSError as exc:
-        raise UsageError(f"프로파일을 읽지 못함: {exc.strerror or type(exc).__name__}") from exc
+        raise UsageError(
+            f"프로파일을 읽지 못함: {exc.strerror or type(exc).__name__}"
+        ) from exc
     except (yaml.YAMLError, UnicodeDecodeError) as exc:
         return [f"프로파일이 YAML로 읽히지 않음: {yaml_error_brief(exc)}"]
     if not isinstance(prof, dict):

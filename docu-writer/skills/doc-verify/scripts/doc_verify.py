@@ -13,6 +13,7 @@
 
 종료 코드: 0 = pass·warn·skip만, 1 = fail 하나 이상, 2 = 사용법·환경 오류.
 """
+
 import argparse
 import json
 import os
@@ -27,20 +28,42 @@ sys.dont_write_bytecode = True  # 스킬 디렉터리에 __pycache__를 남기�
 
 import yaml  # noqa: E402
 
-from _checks_content import (Ctx, check_fields, check_hash, check_length,  # noqa: E402
-                             check_markup, check_placeholder, check_residue, check_scope,
-                             entry)
-from _checks_design import (check_r1, check_r4, check_r5, check_r6,  # noqa: E402
-                            check_rewrite, check_table_header)
+from _checks_content import (  # noqa: E402
+    Ctx,
+    check_fields,
+    check_hash,
+    check_length,
+    check_markup,
+    check_placeholder,
+    check_residue,
+    check_scope,
+    entry,
+)
+from _checks_design import (  # noqa: E402
+    check_r1,
+    check_r4,
+    check_r5,
+    check_r6,
+    check_rewrite,
+    check_table_header,
+)
 from _readers import Doc, doc_format, read_doc  # noqa: E402
 
 MODES = {"sample", "form", "update", "new"}
 CHECKS = [
-    ("hash", check_hash), ("residue", check_residue), ("markup", check_markup),
+    ("hash", check_hash),
+    ("residue", check_residue),
+    ("markup", check_markup),
     ("placeholder", check_placeholder),
-    ("fields", check_fields), ("scope", check_scope), ("r4_headings", check_r4),
-    ("r5_tokens", check_r5), ("r6_numbering", check_r6), ("table_header", check_table_header),
-    ("length", check_length), ("r1_tables", check_r1), ("rewrite", check_rewrite),
+    ("fields", check_fields),
+    ("scope", check_scope),
+    ("r4_headings", check_r4),
+    ("r5_tokens", check_r5),
+    ("r6_numbering", check_r6),
+    ("table_header", check_table_header),
+    ("length", check_length),
+    ("r1_tables", check_r1),
+    ("rewrite", check_rewrite),
 ]
 
 
@@ -57,7 +80,9 @@ def _need_file(path: Path, what: str) -> Path:
 def _need_doc(path: Path, what: str) -> Path:
     _need_file(path, what)
     if doc_format(path) is None:
-        raise UsageError(f"{what} 형식을 지원하지 않습니다: {path.suffix or '(확장자 없음)'}")
+        raise UsageError(
+            f"{what} 형식을 지원하지 않습니다: {path.suffix or '(확장자 없음)'}"
+        )
     return path
 
 
@@ -81,7 +106,9 @@ def _load_yaml(path: Path, what: str):
     try:
         return yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
-        raise UsageError(f"{what}을(를) 읽을 수 없습니다: {yaml_error_brief(exc)}") from exc
+        raise UsageError(
+            f"{what}을(를) 읽을 수 없습니다: {yaml_error_brief(exc)}"
+        ) from exc
 
 
 def load_profile(path: Path) -> dict:
@@ -89,7 +116,9 @@ def load_profile(path: Path) -> dict:
     if not isinstance(prof, dict):
         raise UsageError("프로파일이 YAML 매핑이 아닙니다")
     if prof.get("mode") not in MODES:
-        raise UsageError(f"프로파일 mode가 {sorted(MODES)} 중 하나가 아닙니다: {prof.get('mode')!r}")
+        raise UsageError(
+            f"프로파일 mode가 {sorted(MODES)} 중 하나가 아닙니다: {prof.get('mode')!r}"
+        )
     return prof
 
 
@@ -100,19 +129,26 @@ def load_placeholders(path: Path | None) -> list | None:
     if data is None:
         return []
     if not isinstance(data, list) or not all(isinstance(x, dict) for x in data):
-        raise UsageError("자리표시 목록은 {locator, expect} 항목의 YAML 목록이어야 합니다")
+        raise UsageError(
+            "자리표시 목록은 {locator, expect} 항목의 YAML 목록이어야 합니다"
+        )
     return data
 
 
 def _svg_text(path: Path) -> str:
     from lxml import etree
 
-    parser = etree.XMLParser(recover=True, resolve_entities=False, no_network=True, load_dtd=False)
+    parser = etree.XMLParser(
+        recover=True, resolve_entities=False, no_network=True, load_dtd=False
+    )
     root = etree.fromstring(path.read_bytes(), parser)
     if root is None:
         return ""
-    texts = ["".join(el.itertext()) for el in root.iter()
-             if isinstance(el.tag, str) and etree.QName(el).localname == "text"]
+    texts = [
+        "".join(el.itertext())
+        for el in root.iter()
+        if isinstance(el.tag, str) and etree.QName(el).localname == "text"
+    ]
     return "\n".join(texts)
 
 
@@ -126,14 +162,20 @@ def load_pages(pages_dir: Path | None) -> list | None:
             data = json.loads(pj.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             raise UsageError(f"pages.json을 읽을 수 없습니다: {exc}") from exc
-        items = sorted((d for d in data if isinstance(d, dict)), key=lambda d: d.get("page", 0))
+        items = sorted(
+            (d for d in data if isinstance(d, dict)), key=lambda d: d.get("page", 0)
+        )
         return [str(d.get("text") or "") for d in items] or None
     svgs = [p for p in pages_dir.glob("page_*.svg") if re.search(r"\d+", p.stem)]
     svgs.sort(key=lambda p: int(re.search(r"\d+", p.stem).group()))
-    single = pages_dir / "page.svg"  # kordoc은 한 쪽만 렌더하면 _page_NNN 접미 없이 냅니다 (종단 시험 F14)
+    single = (
+        pages_dir / "page.svg"
+    )  # kordoc은 한 쪽만 렌더하면 _page_NNN 접미 없이 냅니다 (종단 시험 F14)
     if single.is_file():
         if svgs:
-            raise UsageError(f"{pages_dir}에 page.svg와 page_NNN.svg가 섞여 있습니다 — 이전 렌더를 지우고 다시 렌더하십시오")
+            raise UsageError(
+                f"{pages_dir}에 page.svg와 page_NNN.svg가 섞여 있습니다 — 이전 렌더를 지우고 다시 렌더하십시오"
+            )
         svgs = [single]
     return [_svg_text(p) for p in svgs] or None
 
@@ -142,16 +184,26 @@ def _source_args(args, mode: str) -> Path | None:
     """--source·--expect-sha256 조합을 모드에 맞게 확인합니다. 견본을 쓸 때만 경로를 돌려줍니다.
 
     mode: new는 둘 다 없거나 둘 다 있어야 하고(있어도 견본 대조는 하지 않음), 다른 모드는 둘 다 필수입니다."""
-    given = [name for name, value in (("--source", args.source), ("--expect-sha256", args.expect_sha256))
-             if value is not None]
+    given = [
+        name
+        for name, value in (
+            ("--source", args.source),
+            ("--expect-sha256", args.expect_sha256),
+        )
+        if value is not None
+    ]
     if mode == "new":
         if len(given) == 1:
-            raise UsageError(f"mode: new에서는 --source와 --expect-sha256을 함께 주거나 둘 다 빼야 합니다 "
-                             f"(받은 인자: {given[0]})")
+            raise UsageError(
+                f"mode: new에서는 --source와 --expect-sha256을 함께 주거나 둘 다 빼야 합니다 "
+                f"(받은 인자: {given[0]})"
+            )
         return _need_doc(args.source, "견본") if given else None
     missing = [n for n in ("--source", "--expect-sha256") if n not in given]
     if missing:
-        raise UsageError(f"mode: {mode}에서는 다음 인자가 필요합니다: {', '.join(missing)}")
+        raise UsageError(
+            f"mode: {mode}에서는 다음 인자가 필요합니다: {', '.join(missing)}"
+        )
     return _need_doc(args.source, "견본")
 
 
@@ -169,8 +221,18 @@ def build_ctx(args) -> Ctx:
     except Exception as exc:  # 형식 라이브러리 오류는 종류가 많아 한데 받습니다.
         raise UsageError(f"문서를 읽을 수 없습니다: {exc}") from exc
     expect = args.expect_sha256 if mode != "new" else None
-    return Ctx(prof, mode, source if mode != "new" else None, expect, output, src, out,
-               placeholders, pages, args.pages_dir)
+    return Ctx(
+        prof,
+        mode,
+        source if mode != "new" else None,
+        expect,
+        output,
+        src,
+        out,
+        placeholders,
+        pages,
+        args.pages_dir,
+    )
 
 
 def error_kind(exc: BaseException) -> str:
@@ -207,8 +269,12 @@ def parse_args(argv):
     ap.add_argument("--expect-sha256", help="견본의 기대 sha256 (mode: new는 선택)")
     ap.add_argument("--output", type=Path, required=True, help="결과 파일")
     ap.add_argument("--placeholders", type=Path, help="자리표시 목록 YAML")
-    ap.add_argument("--pages-dir", type=Path, help="렌더 디렉터리 (pages.json 또는 page_NNN.svg)")
-    ap.add_argument("--out-dir", type=Path, required=True, help="report.json을 쓸 디렉터리")
+    ap.add_argument(
+        "--pages-dir", type=Path, help="렌더 디렉터리 (pages.json 또는 page_NNN.svg)"
+    )
+    ap.add_argument(
+        "--out-dir", type=Path, required=True, help="report.json을 쓸 디렉터리"
+    )
     return ap.parse_args(argv)
 
 
@@ -235,8 +301,13 @@ def main(argv: list[str] | None = None) -> int:
     except (UsageError, OSError) as exc:
         print(f"doc_verify.py: {exc}", file=sys.stderr)
         return 2
-    except Exception as exc:  # 입력 결함(깨진 pages.json 등)이 종료 코드 1(차단)로 보이지 않게 합니다.
-        print(f"doc_verify.py: 입력을 처리할 수 없습니다: {error_kind(exc)}", file=sys.stderr)
+    except (
+        Exception
+    ) as exc:  # 입력 결함(깨진 pages.json 등)이 종료 코드 1(차단)로 보이지 않게 합니다.
+        print(
+            f"doc_verify.py: 입력을 처리할 수 없습니다: {error_kind(exc)}",
+            file=sys.stderr,
+        )
         return 2
     code = 1 if any(e["status"] == "fail" for e in report) else 0
     print(summary(args.output, report, code))

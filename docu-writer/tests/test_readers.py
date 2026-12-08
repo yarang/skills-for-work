@@ -3,6 +3,7 @@
 리더(_readers)와 로케이터(_locate)는 프로파일 추출과 같은 대상을 같은 규칙으로 읽어야
 검사가 견본과 결과를 같은 잣대로 비교합니다. 여기서는 모듈을 직접 불러 확인합니다.
 """
+
 import copy
 import dataclasses
 import shutil
@@ -61,6 +62,7 @@ def test_md_delimiter_column_count_must_match(tmp_path):
 
 # --- PPTX --------------------------------------------------------------------------
 
+
 def test_pptx_theme_font_reference_resolved(tmp_path):
     from pptx import Presentation
 
@@ -95,12 +97,26 @@ def test_slide_anchor_survives_title_change(samples, tmp_path):
 
 def _dup_slide2(samples, tmp_path):
     edits = tmp_path / "dup.yaml"
-    edits.write_text('- {op: slide_dup, like: "sl:2", after: "sl:2"}\n', encoding="utf-8")
+    edits.write_text(
+        '- {op: slide_dup, like: "sl:2", after: "sl:2"}\n', encoding="utf-8"
+    )
     out = tmp_path / "dup.pptx"
     prof = tmp_path / "profile.yaml"
-    prof.write_text("profile_version: 1\ndesign: {styles_allowed: [Title Slide, Title and Content, Title Only]}\n",
-                    encoding="utf-8")
-    proc = uv(PATCH_PPTX, "apply", samples["pptx"], "--edits", edits, "--profile", prof, "--out", out)
+    prof.write_text(
+        "profile_version: 1\ndesign: {styles_allowed: [Title Slide, Title and Content, Title Only]}\n",
+        encoding="utf-8",
+    )
+    proc = uv(
+        PATCH_PPTX,
+        "apply",
+        samples["pptx"],
+        "--edits",
+        edits,
+        "--profile",
+        prof,
+        "--out",
+        out,
+    )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     return _readers.read_doc(samples["pptx"]), _readers.read_doc(out)
 
@@ -115,14 +131,18 @@ def test_slide_anchor_follows_slide_identity_after_dup(samples, tmp_path):
 
 def test_slide_anchor_missing_slide_is_zero(samples, tmp_path):
     src, doc = _dup_slide2(samples, tmp_path)
-    gone = dataclasses.replace(doc, slide_ids=tuple(i for i in doc.slide_ids if i != src.slide_ids[2]))
+    gone = dataclasses.replace(
+        doc, slide_ids=tuple(i for i in doc.slide_ids if i != src.slide_ids[2])
+    )
     assert _locate.slide_anchor(gone, src, "sl:3") == 0
 
 
 def test_slide_anchor_falls_back_to_position_when_ids_renumbered(samples, tmp_path):
     """다른 프로그램이 다시 저장해 id가 하나도 겹치지 않으면 자리 N으로 찾습니다."""
     src, doc = _dup_slide2(samples, tmp_path)
-    renumbered = dataclasses.replace(doc, slide_ids=tuple(i + 1000 for i in doc.slide_ids))
+    renumbered = dataclasses.replace(
+        doc, slide_ids=tuple(i + 1000 for i in doc.slide_ids)
+    )
     assert _locate.slide_anchor(renumbered, src, "sl:3") == 3
 
 
@@ -147,7 +167,11 @@ def _drop_slide(src: Path, dst: Path, n: int) -> None:
     prs.save(dst)
 
 
-DECK_SECTIONS = [{"id": "s1", "anchor": "sl:1"}, {"id": "s2", "anchor": "sl:2"}, {"id": "s3", "anchor": "sl:4"}]
+DECK_SECTIONS = [
+    {"id": "s1", "anchor": "sl:1"},
+    {"id": "s2", "anchor": "sl:2"},
+    {"id": "s3", "anchor": "sl:4"},
+]
 
 
 def test_slide_anchor_deleted_first_slide_falls_to_next_slide_of_section(tmp_path):
@@ -165,7 +189,11 @@ def test_slide_anchor_deleted_first_slide_falls_to_next_slide_of_section(tmp_pat
 
 
 def test_slide_anchor_whole_section_deleted_is_zero(tmp_path):
-    src_path, mid, out_path = tmp_path / "src.pptx", tmp_path / "mid.pptx", tmp_path / "out.pptx"
+    src_path, mid, out_path = (
+        tmp_path / "src.pptx",
+        tmp_path / "mid.pptx",
+        tmp_path / "out.pptx",
+    )
     _four_slide_deck(src_path)
     _drop_slide(src_path, mid, 3)
     _drop_slide(mid, out_path, 2)
@@ -204,8 +232,12 @@ def test_slide_fallback_stops_at_next_heading_section(tmp_path):
     _deck(src_path, ["표지", "같은 제목", "같은 제목", "실적"])
     _drop_slide(src_path, out_path, 2)
     src, doc = _readers.read_doc(src_path), _readers.read_doc(out_path)
-    sections = [{"id": "s1", "anchor": "sl:1"}, {"id": "s2", "anchor": "sl:2"},
-                {"id": "s3", "anchor": 'h:"같은 제목"#2'}, {"id": "s4", "anchor": "sl:4"}]
+    sections = [
+        {"id": "s1", "anchor": "sl:1"},
+        {"id": "s2", "anchor": "sl:2"},
+        {"id": "s3", "anchor": 'h:"같은 제목"#2'},
+        {"id": "s4", "anchor": "sl:4"},
+    ]
     assert _locate._section_last_slides(doc, src, sections) == [1, 2, None, 4]
     assert _locate.section_starts(doc, src, sections)[1] is None
 
@@ -213,12 +245,20 @@ def test_slide_fallback_stops_at_next_heading_section(tmp_path):
 def test_slide_fallback_uses_earliest_surviving_slide_in_output(tmp_path):
     """s2 첫 장을 지우고 남은 장 순서를 바꾸면 결과에서 앞선 장이 s2 시작입니다 — 견본 순서로 고르면
     그 앞 장이 s1에 들어가 「s1 변경」 거짓 실패가 납니다."""
-    src_path, mid, out_path = tmp_path / "src.pptx", tmp_path / "mid.pptx", tmp_path / "out.pptx"
+    src_path, mid, out_path = (
+        tmp_path / "src.pptx",
+        tmp_path / "mid.pptx",
+        tmp_path / "out.pptx",
+    )
     _deck(src_path, ["A", "B", "C", "D", "E"])
-    _drop_slide(src_path, mid, 2)            # A C D E
-    _move_slide(mid, out_path, 3, 2)         # A D C E
+    _drop_slide(src_path, mid, 2)  # A C D E
+    _move_slide(mid, out_path, 3, 2)  # A D C E
     src, doc = _readers.read_doc(src_path), _readers.read_doc(out_path)
-    sections = [{"id": "s1", "anchor": "sl:1"}, {"id": "s2", "anchor": "sl:2"}, {"id": "s3", "anchor": "sl:5"}]
+    sections = [
+        {"id": "s1", "anchor": "sl:1"},
+        {"id": "s2", "anchor": "sl:2"},
+        {"id": "s3", "anchor": "sl:5"},
+    ]
     ranges = _locate.section_ranges(doc, src, sections)["ranges"]
     assert {doc.blocks[i].slide for i in range(*ranges["s1"])} == {1}
     assert doc.blocks[ranges["s2"][0]].slide == 2
@@ -228,10 +268,14 @@ def test_slide_fallback_skips_slide_without_text(tmp_path):
     """s2 첫 장을 지웠고 다음 남은 장이 글 없는 장이면 그다음 남은 장이 s2 시작입니다."""
     src_path, out_path = tmp_path / "src.pptx", tmp_path / "out.pptx"
     _deck(src_path, ["A", "B", None, "C", "D"])
-    _drop_slide(src_path, out_path, 2)       # A (빈 장) C D
+    _drop_slide(src_path, out_path, 2)  # A (빈 장) C D
     src, doc = _readers.read_doc(src_path), _readers.read_doc(out_path)
     assert not any(getattr(b, "slide", None) == 2 for b in doc.blocks)
-    sections = [{"id": "s1", "anchor": "sl:1"}, {"id": "s2", "anchor": "sl:2"}, {"id": "s3", "anchor": "sl:5"}]
+    sections = [
+        {"id": "s1", "anchor": "sl:1"},
+        {"id": "s2", "anchor": "sl:2"},
+        {"id": "s3", "anchor": "sl:5"},
+    ]
     ranges = _locate.section_ranges(doc, src, sections)["ranges"]
     assert {doc.blocks[i].slide for i in range(*ranges["s1"])} == {1}
     assert doc.blocks[ranges["s2"][0]].slide == 3
@@ -245,8 +289,13 @@ def test_slide_fallback_blocked_for_protected_section(tmp_path):
     _four_slide_deck(src_path)
     _drop_slide(src_path, out_path, 2)
     src, doc = _readers.read_doc(src_path), _readers.read_doc(out_path)
-    assert _locate.section_ranges(doc, src, DECK_SECTIONS, editable={"s1"})["ranges"]["s2"] is None
-    assert _locate.section_ranges(doc, src, DECK_SECTIONS, editable={"s2"})["ranges"]["s2"]
+    assert (
+        _locate.section_ranges(doc, src, DECK_SECTIONS, editable={"s1"})["ranges"]["s2"]
+        is None
+    )
+    assert _locate.section_ranges(doc, src, DECK_SECTIONS, editable={"s2"})["ranges"][
+        "s2"
+    ]
     assert _locate.section_ranges(doc, src, DECK_SECTIONS)["ranges"]["s2"]
 
 
@@ -254,7 +303,9 @@ def test_slide_anchor_position_beyond_deck_is_zero(samples, tmp_path):
     """id가 다 바뀐 결과에서 자리 N이 장 수보다 크면 0(찾지 못함)입니다 — N을 그대로 돌려주면
     없는 장을 찾다가 엉뚱한 블록을 잡습니다."""
     src, doc = _dup_slide2(samples, tmp_path)
-    renumbered = dataclasses.replace(doc, slide_ids=tuple(i + 1000 for i in doc.slide_ids))
+    renumbered = dataclasses.replace(
+        doc, slide_ids=tuple(i + 1000 for i in doc.slide_ids)
+    )
     assert _locate.slide_anchor(renumbered, src, f"sl:{len(doc.slide_ids) + 1}") == 0
 
 
@@ -292,7 +343,9 @@ def test_loose_heading_strips_bullet_marks(tmp_path, key):
 def test_loose_bullet_alone_is_not_stripped():
     assert _locate.chapter_stripped("□") == "□"
     assert _locate.chapter_stripped("12개월 계획") == "12개월계획"
-    assert _locate.chapter_stripped("○○사업 추진계획(안)") == "○○사업추진계획(안)"  # 붙은 ○는 글머리표 아님
+    assert (
+        _locate.chapter_stripped("○○사업 추진계획(안)") == "○○사업추진계획(안)"
+    )  # 붙은 ○는 글머리표 아님
     assert _locate.chapter_stripped("□ Ⅰ. 개요") == "개요"
 
 
@@ -336,10 +389,13 @@ def test_loose_stray_match_before_previous_section_falls_forward(tmp_path):
     assert doc.blocks[s1].text == "Ⅰ. 개요"
     assert s2 is not None and doc.blocks[s2].text == "Ⅱ. 현황"
     strict = [{"id": "s1", "anchor": 'h:"Ⅰ. 개요"'}, {"id": "s2", "anchor": 'h:"현황"'}]
-    assert _locate.section_starts(doc, doc, strict)[1] is None  # 갱신 모드는 순서 어긋남을 그대로 알림
+    assert (
+        _locate.section_starts(doc, doc, strict)[1] is None
+    )  # 갱신 모드는 순서 어긋남을 그대로 알림
 
 
 # --- HWPX --------------------------------------------------------------------------
+
 
 def test_hwpx_band_table_title_is_anchor(samples):
     doc = _readers.read_doc(samples["hwpx"])
@@ -359,13 +415,20 @@ def _inject_header_table(src: Path, dst: Path) -> None:
         if info.filename == "Contents/section0.xml":
             root = etree.fromstring(data)
             tops = list(root.iterchildren(f"{HP}p"))
-            holder = next(p for p in tops if len(list(p.iter(f"{HP}tbl"))) and
-                          "운영팀" in "".join(p.itertext()))
+            holder = next(
+                p
+                for p in tops
+                if len(list(p.iter(f"{HP}tbl"))) and "운영팀" in "".join(p.itertext())
+            )
             run = etree.SubElement(tops[0], f"{HP}run")
-            sub = etree.SubElement(etree.SubElement(etree.SubElement(run, f"{HP}ctrl"),
-                                                    f"{HP}header"), f"{HP}subList")
+            sub = etree.SubElement(
+                etree.SubElement(etree.SubElement(run, f"{HP}ctrl"), f"{HP}header"),
+                f"{HP}subList",
+            )
             sub.append(copy.deepcopy(holder))
-            data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+            data = etree.tostring(
+                root, xml_declaration=True, encoding="UTF-8", standalone=True
+            )
         out.append((info, data))
     with zipfile.ZipFile(dst, "w") as zf:
         for info, data in out:
@@ -376,15 +439,28 @@ def test_hwpx_header_table_is_not_body(samples, tmp_path):
     dst = tmp_path / "header.hwpx"
     _inject_header_table(samples["hwpx"], dst)
     doc = _readers.read_doc(dst)
-    assert [b.at for b in doc.blocks if isinstance(b, Table)] == ["t:1", "t:2", "t:3", "t:4", "t:5"]
+    assert [b.at for b in doc.blocks if isinstance(b, Table)] == [
+        "t:1",
+        "t:2",
+        "t:3",
+        "t:4",
+        "t:5",
+    ]
     # 머리말 안 문단은 anchor 대상이 아니므로 "운영팀"은 본문 t:5 한 곳에서만 잡힙니다.
     assert sum(1 for k, _ in _locate.anchor_items(doc) if k == "운영팀") == 1
     proc = uv(PROFILE_EXTRACT, "tables", dst)
     assert proc.returncode == 0, proc.stderr
-    assert [t["at"] for t in yaml.safe_load(proc.stdout)["tables"]] == ["t:1", "t:2", "t:3", "t:4", "t:5"]
+    assert [t["at"] for t in yaml.safe_load(proc.stdout)["tables"]] == [
+        "t:1",
+        "t:2",
+        "t:3",
+        "t:4",
+        "t:5",
+    ]
 
 
 # --- zip 폭탄 ----------------------------------------------------------------------
+
 
 def test_zip_ratio_bomb_rejected(samples, tmp_path):
     bomb = tmp_path / "bomb.docx"
@@ -409,12 +485,16 @@ def test_para_anchor_items_default_to_top_level_paragraphs(samples):
 
 # --- R1 쪽 글 대조 (종단 시험 F6) ----------------------------------------------------
 
+
 def test_r1_cell_found_when_fallback_font_reorders_page_text():
     """LibreOffice가 ○를 대체 글꼴로 그리면 pymupdf 쪽 글 순서가 「○○○ 부서장 (서명)」으로 바뀝니다."""
     import _checks_design
 
     pages = [nows("성명 홍길동 부서장 확인 ○○○ 부서장 (서명)")]
-    assert _checks_design._table_pages(pages, "성명", "부서장 ○○○ (서명)", 0)[:2] == (0, 0)
+    assert _checks_design._table_pages(pages, "성명", "부서장 ○○○ (서명)", 0)[:2] == (
+        0,
+        0,
+    )
 
 
 def test_r1_cell_token_fallback_needs_every_token_on_page():
@@ -423,7 +503,6 @@ def test_r1_cell_token_fallback_needs_every_token_on_page():
     pages = [nows("성명 홍길동 부서장 확인"), nows("○○○ (서명)")]
     pf, pl, _ = _checks_design._table_pages(pages, "성명", "부서장 ○○○ (서명)", 0)
     assert (pf, pl) == (0, None)
-
 
 
 def test_r1_plain_cell_needs_whole_text_on_page():
@@ -439,7 +518,9 @@ def test_r1_plain_cell_needs_whole_text_on_page():
 def test_r1_symbol_cell_still_uses_word_fallback():
     import _checks_design
 
-    assert _checks_design._on_page(nows("○○○ 부서장 (서명)"), "부서장 ○○○ (서명)", loose=True)
+    assert _checks_design._on_page(
+        nows("○○○ 부서장 (서명)"), "부서장 ○○○ (서명)", loose=True
+    )
     assert not _checks_design._on_page(nows("○○○ 부서장 (서명)"), "부서장 ○○○ (서명)")
     assert not _checks_design._on_page(nows("수립 계획"), "계획 수립", loose=True)
 
@@ -456,28 +537,37 @@ def test_r1_strict_first_page_is_kept_when_last_needs_fallback():
     """글 그대로 찾은 첫 칸 쪽은 느슨한 다시 찾기로 앞쪽에 끌려가지 않습니다 (agy 6번 후속)."""
     import _checks_design
 
-    pages = [nows("※ 참고 비고 담당 확인 ○○○"), nows("비고※ 표 첫 줄"), nows("○○○ 담당 확인")]
+    pages = [
+        nows("※ 참고 비고 담당 확인 ○○○"),
+        nows("비고※ 표 첫 줄"),
+        nows("○○○ 담당 확인"),
+    ]
     pf, pl, nxt = _checks_design._table_pages(pages, "비고 ※", "담당 ○○○ 확인", 0)
     assert (pf, pl, nxt) == (1, 2, 2)
 
+
 # --- R6 날짜는 번호가 아님 (종단 시험 F10) ------------------------------------------
 
-@pytest.mark.parametrize("text, shape", [
-    ("2026. 11. 12. 14:00~16:00", None),
-    ("2026.11.12. 회의", None),
-    ("1. 추진 배경", "1."),
-    ("1.1 현황", "1.1"),
-    ("12. 기타", "1."),
-    # 리뷰 3차 M13: 로마 숫자·영문 괄호 번호는 번호, 법인 표기·가나다 밖 한글은 번호가 아님
-    ("Ⅰ. 개요", "Ⅰ."),
-    ("Ⅳ 결론", "Ⅰ."),
-    ("A) 첫째", "A)"),
-    ("(사) 한국협회", None),
-    ("(주)회사", None),
-    ("카. 열한째", "가."),
-    ("힣. 글", None),
-    ("(힣) 글", None),
-])
+
+@pytest.mark.parametrize(
+    "text, shape",
+    [
+        ("2026. 11. 12. 14:00~16:00", None),
+        ("2026.11.12. 회의", None),
+        ("1. 추진 배경", "1."),
+        ("1.1 현황", "1.1"),
+        ("12. 기타", "1."),
+        # 리뷰 3차 M13: 로마 숫자·영문 괄호 번호는 번호, 법인 표기·가나다 밖 한글은 번호가 아님
+        ("Ⅰ. 개요", "Ⅰ."),
+        ("Ⅳ 결론", "Ⅰ."),
+        ("A) 첫째", "A)"),
+        ("(사) 한국협회", None),
+        ("(주)회사", None),
+        ("카. 열한째", "가."),
+        ("힣. 글", None),
+        ("(힣) 글", None),
+    ],
+)
 def test_r6_year_is_not_marker(text, shape):
     import _checks_design
 
@@ -491,29 +581,60 @@ def test_profile_extract_marker_matches_verify_rule():
     import _pe_common
 
     # 「1.1 현황」: 끝 점 없는 다단 번호를 추출만 놓치면 손대지 않은 결과가 R6에서 실패했습니다 (F11).
-    for text in ("2026. 11. 12. 14:00", "2026.11.12. 회의", "1. 배경", "1.1 현황", "1.2. 계획", "가. 목적",
-                 "(1) 세부", "3) 셋째", "(주) 회사", "(사) 협회", "카. 열한째", "힣. 글", "(가) 항목"):
-        assert bool(_pe_common.line_marker(text)) == (_checks_design.shape_of(text.split()[0]) is not None), text
+    for text in (
+        "2026. 11. 12. 14:00",
+        "2026.11.12. 회의",
+        "1. 배경",
+        "1.1 현황",
+        "1.2. 계획",
+        "가. 목적",
+        "(1) 세부",
+        "3) 셋째",
+        "(주) 회사",
+        "(사) 협회",
+        "카. 열한째",
+        "힣. 글",
+        "(가) 항목",
+    ):
+        assert bool(_pe_common.line_marker(text)) == (
+            _checks_design.shape_of(text.split()[0]) is not None
+        ), text
 
 
 # --- R4 토큰 값 꼴 (리뷰 3차 M8) ------------------------------------------------------
 
-@pytest.mark.parametrize("token", [
-    {"font": None, "pt": None, "bold": None},
-    {"line_spacing": 1.5},
-    {"font": "  ", "pt": True, "bold": "yes"},
-])
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        {"font": None, "pt": None, "bold": None},
+        {"line_spacing": 1.5},
+        {"font": "  ", "pt": True, "bold": "yes"},
+    ],
+)
 def test_r4_unusable_token_is_not_compared(token):
     """null·빈 글·bool pt 같은 토큰은 비교하지 않은 것으로 칩니다(신규 모드 skip 판정의 바탕)."""
     import _checks_design
 
-    assert _checks_design._token_mismatch("h1", ("맑은 고딕", 16.0, True), token) == (None, False)
+    assert _checks_design._token_mismatch("h1", ("맑은 고딕", 16.0, True), token) == (
+        None,
+        False,
+    )
 
 
-@pytest.mark.parametrize("name, value", [
-    ("font", "확인 못 함"), ("font", "미확인"), ("font", "N/A"), ("font", "-"),
-    ("pt", 0), ("pt", -3), ("pt", float("nan")), ("pt", float("inf")),
-])
+@pytest.mark.parametrize(
+    "name, value",
+    [
+        ("font", "확인 못 함"),
+        ("font", "미확인"),
+        ("font", "N/A"),
+        ("font", "-"),
+        ("pt", 0),
+        ("pt", -3),
+        ("pt", float("nan")),
+        ("pt", float("inf")),
+    ],
+)
 def test_r4_placeholder_or_nonpositive_token_is_not_usable(name, value):
     """「확인 못 함」 같은 글과 0 이하·무한 pt는 비교하지 않습니다 (SKILL.md R5, agy 6번 후속)."""
     import _checks_design
@@ -521,10 +642,18 @@ def test_r4_placeholder_or_nonpositive_token_is_not_usable(name, value):
     assert not _checks_design._usable(name, value)
 
 
-@pytest.mark.parametrize("value, want", [
-    ("1f4e79", "#1F4E79"), (" #1F4E79 ", "#1F4E79"), ("확인 못 함", None), ("파랑", None),
-    ("#12345", None), ("#1234567", None), (None, None),
-])
+@pytest.mark.parametrize(
+    "value, want",
+    [
+        ("1f4e79", "#1F4E79"),
+        (" #1F4E79 ", "#1F4E79"),
+        ("확인 못 함", None),
+        ("파랑", None),
+        ("#12345", None),
+        ("#1234567", None),
+        (None, None),
+    ],
+)
 def test_r5_color_needs_six_hex_digits(value, want):
     import _checks_design
 
@@ -534,10 +663,16 @@ def test_r5_color_needs_six_hex_digits(value, want):
 def test_r4_token_bold_compares_as_bool():
     import _checks_design
 
-    assert _checks_design._token_mismatch("h1", ("맑은 고딕", 16.0, None), {"bold": False}) == (None, False)
-    bad, did = _checks_design._token_mismatch("h1", ("맑은 고딕", 16.0, False), {"bold": False})
+    assert _checks_design._token_mismatch(
+        "h1", ("맑은 고딕", 16.0, None), {"bold": False}
+    ) == (None, False)
+    bad, did = _checks_design._token_mismatch(
+        "h1", ("맑은 고딕", 16.0, False), {"bold": False}
+    )
     assert did and bad is None
-    bad, did = _checks_design._token_mismatch("h1", ("맑은 고딕", 16.0, True), {"bold": False})
+    bad, did = _checks_design._token_mismatch(
+        "h1", ("맑은 고딕", 16.0, True), {"bold": False}
+    )
     assert did and bad
 
 
@@ -545,23 +680,43 @@ def test_r5_token_sets_skip_unusable_values():
     import _checks_design
 
     fonts, pts, _ = _checks_design._token_sets(
-        {"type": {"a": {"font": None, "pt": True}, "b": {"font": "바탕", "pt": 11}}})
+        {"type": {"a": {"font": None, "pt": True}, "b": {"font": "바탕", "pt": 11}}}
+    )
     assert fonts == {"바탕"} and pts == {11.0}
 
 
 # --- markup 오탐·중복 (agy F-05) -------------------------------------------------------
 
+
 def _markup(out_blocks):
     from _checks_content import Ctx, check_markup
     from _readers import Doc
 
-    ctx = Ctx({}, "sample", None, None, Path("out.hwpx"), Doc("hwpx", [Para("견본 글")]),
-              Doc("hwpx", out_blocks), None, None, None)
+    ctx = Ctx(
+        {},
+        "sample",
+        None,
+        None,
+        Path("out.hwpx"),
+        Doc("hwpx", [Para("견본 글")]),
+        Doc("hwpx", out_blocks),
+        None,
+        None,
+        None,
+    )
     return check_markup(ctx)
 
 
-@pytest.mark.parametrize("text", [r"자료는 C:\_work\보고 폴더에 둔다", r"\\서버\_공유\자료",
-                                  "서명 ___서명___ 날짜", "__init__ 함수를 고친다", "a__b__c"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        r"자료는 C:\_work\보고 폴더에 둔다",
+        r"\\서버\_공유\자료",
+        "서명 ___서명___ 날짜",
+        "__init__ 함수를 고친다",
+        "a__b__c",
+    ],
+)
 def test_markup_path_signature_identifier_pass(text):
     assert _markup([Para(text)])["status"] == "pass", text
 
@@ -579,7 +734,10 @@ def test_markup_multi_paragraph_cell_counted_once():
 
 # --- markup (agy 6번 후속) ---------------------------------------------------------------
 
-@pytest.mark.parametrize("text", ["신청 __135건__을 받았다", "__MVP__ 범위", "할 일 __TODO__ 남음"])
+
+@pytest.mark.parametrize(
+    "text", ["신청 __135건__을 받았다", "__MVP__ 범위", "할 일 __TODO__ 남음"]
+)
 def test_markup_bold_with_korean_particle_or_upper_fails(text):
     """한글 조사가 붙은 「__」 굵게와 대문자 「__MVP__」도 마크다운 잔존입니다."""
     assert _markup([Para(text)])["status"] == "fail", text
@@ -610,8 +768,18 @@ def test_markup_contained_text_with_new_kind_still_counts():
     from _readers import Doc
 
     out = Doc("hwpx", [Para("**굵게** 참고 > 인용")], extra=["> 인용"])
-    ctx = Ctx({}, "sample", None, None, Path("out.hwpx"), Doc("hwpx", [Para("견본 글")]),
-              out, None, None, None)
+    ctx = Ctx(
+        {},
+        "sample",
+        None,
+        None,
+        Path("out.hwpx"),
+        Doc("hwpx", [Para("견본 글")]),
+        out,
+        None,
+        None,
+        None,
+    )
     r = check_markup(ctx)
     assert r["detail"].startswith("2건") and "인용 >" in r["detail"], r
 

@@ -3,13 +3,22 @@
 계약: template/skills/template-analysis/SKILL.md 「profile_extract.py 계약」·
 「locator와 anchor」·「견본 문구 지문」·「프로파일 점검」.
 """
+
 import hashlib
 from pathlib import Path
 
 import pytest
 import yaml
 
-from conftest import BODY_SENTENCE, EXPECTED_TABLES, FIXTURES, PII_YAML, PROFILE_EXTRACT, assert_no_pii, uv
+from conftest import (
+    BODY_SENTENCE,
+    EXPECTED_TABLES,
+    FIXTURES,
+    PII_YAML,
+    PROFILE_EXTRACT,
+    assert_no_pii,
+    uv,
+)
 
 
 def tables(path):
@@ -23,6 +32,7 @@ def sha256(path):
 
 
 # --- tables ----------------------------------------------------------------------
+
 
 @pytest.mark.parametrize("fmt", ["hwpx", "docx", "pptx", "md"])
 def test_tables_numbering(samples, fmt):
@@ -46,11 +56,14 @@ def test_tables_empty_last_cell_falls_back(samples):
     assert t1["last"] == "120건"
 
 
-@pytest.mark.parametrize("args", [
-    ["tables", "/nonexistent/x.docx"],
-    ["tables"],
-    ["bogus"],
-])
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["tables", "/nonexistent/x.docx"],
+        ["tables"],
+        ["bogus"],
+    ],
+)
 def test_usage_errors_exit_2(args):
     assert uv(PROFILE_EXTRACT, *args).returncode == 2
 
@@ -62,6 +75,7 @@ def test_tables_unsupported_format(tmp_path):
 
 
 # --- profile ---------------------------------------------------------------------
+
 
 def make_profile(samples, fmt, tmp_path, mode="sample"):
     out = tmp_path / f"profile-{fmt}.yaml"
@@ -137,7 +151,15 @@ def test_profile_form_labels_not_candidates(tmp_path):
 
 
 def test_profile_hwpx_unsupported(samples, tmp_path):
-    proc = uv(PROFILE_EXTRACT, "profile", samples["hwpx"], "--mode", "sample", "--out", tmp_path / "p.yaml")
+    proc = uv(
+        PROFILE_EXTRACT,
+        "profile",
+        samples["hwpx"],
+        "--mode",
+        "sample",
+        "--out",
+        tmp_path / "p.yaml",
+    )
     assert proc.returncode == 2
     assert not (tmp_path / "p.yaml").exists()
 
@@ -145,7 +167,9 @@ def test_profile_hwpx_unsupported(samples, tmp_path):
 def test_profile_out_exists_not_overwritten(samples, tmp_path):
     out = tmp_path / "p.yaml"
     out.write_text("keep", encoding="utf-8")
-    proc = uv(PROFILE_EXTRACT, "profile", samples["docx"], "--mode", "sample", "--out", out)
+    proc = uv(
+        PROFILE_EXTRACT, "profile", samples["docx"], "--mode", "sample", "--out", out
+    )
     assert proc.returncode == 2
     assert out.read_text(encoding="utf-8") == "keep"
 
@@ -158,13 +182,21 @@ def test_profile_does_not_modify_sample(samples, tmp_path):
 
 # --- check -----------------------------------------------------------------------
 
+
 def completed(prof):
     """analyst가 채우는 칸을 채운 유효한 프로파일."""
     for i, s in enumerate(prof["structure"]["sections"], 1):
-        s.update(id=f"s{i}", kind="서술", required=True, guide="사실로 시작해 문제점을 적음",
-                 length={"lines": [1, 5]})
+        s.update(
+            id=f"s{i}",
+            kind="서술",
+            required=True,
+            guide="사실로 시작해 문제점을 적음",
+            length={"lines": [1, 5]},
+        )
     prof["sample_text"] = [BODY_SENTENCE[:20]]
-    prof["conflicts"] = [{"item": "검토한 대안", "from": "tech-docs", "handling": "report"}]
+    prof["conflicts"] = [
+        {"item": "검토한 대안", "from": "tech-docs", "handling": "report"}
+    ]
     prof.setdefault("voice", {"style": "서술식", "ending": "-다", "terms": {}})
     return prof
 
@@ -175,7 +207,9 @@ def check(samples, fmt, prof, tmp_path, with_tables=True):
     args = ["check", p, "--source", samples[fmt]]
     if with_tables:
         t = tmp_path / "tables.yaml"
-        t.write_text(uv(PROFILE_EXTRACT, "tables", samples[fmt]).stdout, encoding="utf-8")
+        t.write_text(
+            uv(PROFILE_EXTRACT, "tables", samples[fmt]).stdout, encoding="utf-8"
+        )
         args += ["--tables", t]
     return uv(PROFILE_EXTRACT, *args)
 
@@ -214,12 +248,16 @@ def mutate_anchor_order(p):
 
 def mutate_table_range(p):
     p["mode"] = "form"
-    p["fields"] = [{"id": "f1", "label": "담당", "locator": "t:9/r:1/c:1", "constraint": ""}]
+    p["fields"] = [
+        {"id": "f1", "label": "담당", "locator": "t:9/r:1/c:1", "constraint": ""}
+    ]
 
 
 def mutate_cell_range(p):
     p["mode"] = "form"
-    p["fields"] = [{"id": "f1", "label": "담당", "locator": "t:1/r:4/c:1", "constraint": ""}]
+    p["fields"] = [
+        {"id": "f1", "label": "담당", "locator": "t:1/r:4/c:1", "constraint": ""}
+    ]
 
 
 def mutate_form_without_fields(p):
@@ -278,15 +316,24 @@ def _form_field(**field):
     def mutate(p):
         p["mode"] = "form"
         p["fields"] = [field]
-    mutate.__name__ = "mutate_field_" + "_".join(field) if field else "mutate_field_empty"
+
+    mutate.__name__ = (
+        "mutate_field_" + "_".join(field) if field else "mutate_field_empty"
+    )
     return mutate
 
 
 # 리뷰 3차 M13: form fields는 id·label·locator·constraint 꼴을 봅니다.
 mutate_field_no_constraint = _form_field(id="f1", label="담당", locator="t:1/r:3/c:3")
-mutate_field_bad_regex = _form_field(id="f1", label="담당", locator="t:1/r:3/c:3", constraint="re:[가-")
-mutate_field_blank_label = _form_field(id="f1", label=" ", locator="t:1/r:3/c:3", constraint="")
-mutate_field_constraint_list = _form_field(id="f1", label="담당", locator="t:1/r:3/c:3", constraint=["x"])
+mutate_field_bad_regex = _form_field(
+    id="f1", label="담당", locator="t:1/r:3/c:3", constraint="re:[가-"
+)
+mutate_field_blank_label = _form_field(
+    id="f1", label=" ", locator="t:1/r:3/c:3", constraint=""
+)
+mutate_field_constraint_list = _form_field(
+    id="f1", label="담당", locator="t:1/r:3/c:3", constraint=["x"]
+)
 
 
 def mutate_field_not_dict(p):
@@ -294,15 +341,35 @@ def mutate_field_not_dict(p):
     p["fields"] = ["담당"]
 
 
-@pytest.mark.parametrize("mutate", [
-    mutate_sha, mutate_dup_id, mutate_missing_guide, mutate_bad_anchor, mutate_anchor_order,
-    mutate_table_range, mutate_cell_range, mutate_form_without_fields,
-    mutate_update_unknown_section, mutate_update_no_requests, mutate_short_sample_text,
-    mutate_placeholder_sample_text, mutate_sample_text_is_title, mutate_guide_copies_sample,
-    mutate_conflict_handling, mutate_version, mutate_mode,
-    mutate_blank_guide, mutate_no_sections, mutate_field_no_constraint, mutate_field_bad_regex,
-    mutate_field_blank_label, mutate_field_constraint_list, mutate_field_not_dict,
-])
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        mutate_sha,
+        mutate_dup_id,
+        mutate_missing_guide,
+        mutate_bad_anchor,
+        mutate_anchor_order,
+        mutate_table_range,
+        mutate_cell_range,
+        mutate_form_without_fields,
+        mutate_update_unknown_section,
+        mutate_update_no_requests,
+        mutate_short_sample_text,
+        mutate_placeholder_sample_text,
+        mutate_sample_text_is_title,
+        mutate_guide_copies_sample,
+        mutate_conflict_handling,
+        mutate_version,
+        mutate_mode,
+        mutate_blank_guide,
+        mutate_no_sections,
+        mutate_field_no_constraint,
+        mutate_field_bad_regex,
+        mutate_field_blank_label,
+        mutate_field_constraint_list,
+        mutate_field_not_dict,
+    ],
+)
 def test_check_failures_exit_1(samples, valid, tmp_path, mutate):
     mutate(valid)
     proc = check(samples, "docx", valid, tmp_path)
@@ -335,7 +402,6 @@ def test_check_unreadable_profile_is_usage_error(samples, valid, tmp_path):
     assert "Traceback" not in proc.stderr
 
 
-
 def test_check_form_sections_need_no_length(samples, valid, tmp_path):
     """종단 시험 F7: form 섹션은 쓰는 글이 아니므로 length를 요구하지 않습니다. sample은 계속 요구합니다."""
     for s in valid["structure"]["sections"]:
@@ -343,22 +409,48 @@ def test_check_form_sections_need_no_length(samples, valid, tmp_path):
     proc = check(samples, "docx", valid, tmp_path)
     assert proc.returncode == 1 and "length" in proc.stdout
     valid["mode"] = "form"
-    valid["fields"] = [{"id": "f1", "label": "담당", "locator": "t:1/r:3/c:3", "constraint": ""}]
+    valid["fields"] = [
+        {"id": "f1", "label": "담당", "locator": "t:1/r:3/c:3", "constraint": ""}
+    ]
     proc = check(samples, "docx", valid, tmp_path)
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
 
 def test_check_hwpx_heading_anchor(samples, tmp_path):
     """HWPX 프로파일은 analyst가 직접 쓰고, check는 h:"…"를 공백 무시로 풉니다."""
     prof = {
         "profile_version": 1,
         "mode": "sample",
-        "source": {"path": str(samples["hwpx"]), "format": "hwpx", "sha256": sha256(samples["hwpx"])},
-        "structure": {"numbering": ["□", "ㅇ"], "sections": [
-            {"id": "s1", "title": "현황", "level": 2, "anchor": 'h:"□ 현황"', "kind": "목록",
-             "required": True, "guide": "건수와 인력 문제를 적음", "length": {"lines": [2, 4]}},
-            {"id": "s2", "title": "일정", "level": 2, "anchor": 'h:"□일정"', "kind": "표",
-             "required": True, "guide": "단계별 기간과 담당", "length": {"lines": [1, 3]}},
-        ]},
+        "source": {
+            "path": str(samples["hwpx"]),
+            "format": "hwpx",
+            "sha256": sha256(samples["hwpx"]),
+        },
+        "structure": {
+            "numbering": ["□", "ㅇ"],
+            "sections": [
+                {
+                    "id": "s1",
+                    "title": "현황",
+                    "level": 2,
+                    "anchor": 'h:"□ 현황"',
+                    "kind": "목록",
+                    "required": True,
+                    "guide": "건수와 인력 문제를 적음",
+                    "length": {"lines": [2, 4]},
+                },
+                {
+                    "id": "s2",
+                    "title": "일정",
+                    "level": 2,
+                    "anchor": 'h:"□일정"',
+                    "kind": "표",
+                    "required": True,
+                    "guide": "단계별 기간과 담당",
+                    "length": {"lines": [1, 3]},
+                },
+            ],
+        },
         "sample_text": ["2026년 상반기 신청 건수 120건"],
         "conflicts": [],
     }
@@ -383,7 +475,11 @@ def theme(tmp_path):
     """route 경로 값으로 쓸 실제 파일 (절대 경로)."""
     d = tmp_path / "theme"
     d.mkdir()
-    files = {"docx": d / "default.docx", "hwpx": d / "서식.hwpx", "pack": d / "pack.json"}
+    files = {
+        "docx": d / "default.docx",
+        "hwpx": d / "서식.hwpx",
+        "pack": d / "pack.json",
+    }
     for f in files.values():
         f.write_bytes(b"x")
     return {k: str(v.resolve()) for k, v in files.items()}
@@ -398,9 +494,16 @@ def check_new(prof, tmp_path, *extra):
 VALID_ROUTES = {
     "pandoc_reference_doc": lambda t: {"tool": "pandoc", "reference_doc": t["docx"]},
     "pandoc_bare": lambda t: {"tool": "pandoc"},
-    "gd_preset_gate": lambda t: {"tool": "generate_document", "preset": "보고서", "gate": True},
+    "gd_preset_gate": lambda t: {
+        "tool": "generate_document",
+        "preset": "보고서",
+        "gate": True,
+    },
     "gd_preset": lambda t: {"tool": "generate_document", "preset": "계획서"},
-    "gd_template_path": lambda t: {"tool": "generate_document", "template_path": t["hwpx"]},
+    "gd_template_path": lambda t: {
+        "tool": "generate_document",
+        "template_path": t["hwpx"],
+    },
     "gd_pack_path": lambda t: {"tool": "generate_document", "pack_path": t["pack"]},
     "gd_bare": lambda t: {"tool": "generate_document"},
     "copy": lambda t: {"tool": "copy"},
@@ -417,24 +520,28 @@ def test_check_new_valid_routes(new_prof, theme, tmp_path, name):
 def set_route(route):
     def mutate(p, t):
         p["design"]["route"] = route(t) if callable(route) else route
+
     return mutate
 
 
 def set_anchor(i, anchor):
     def mutate(p, t):
         p["structure"]["sections"][i]["anchor"] = anchor
+
     return mutate
 
 
 def set_key(key, value):
     def mutate(p, t):
         p[key] = value
+
     return mutate
 
 
 def del_section_key(key):
     def mutate(p, t):
         del p["structure"]["sections"][0][key]
+
     return mutate
 
 
@@ -470,7 +577,10 @@ def del_route(p, t):
 
 NEW_VIOLATIONS = {
     "version": (set_key("profile_version", 2), "profile_version"),
-    "source_key": (set_key("source", {"path": "/x.docx", "format": "docx", "sha256": "0" * 64}), "source"),
+    "source_key": (
+        set_key("source", {"path": "/x.docx", "format": "docx", "sha256": "0" * 64}),
+        "source",
+    ),
     "missing_guide": (del_section_key("guide"), "guide"),
     "missing_length": (del_section_key("length"), "length"),
     "anchor_p_form": (set_anchor(0, "p:3"), "anchor"),
@@ -483,11 +593,17 @@ NEW_VIOLATIONS = {
     "title_anchor_mismatch": (title_differs_from_anchor, "title"),
     "guide_blank": (blank_guide, "guide"),
     "sections_empty": (no_sections, "sections"),
-    "sample_text": (set_key("sample_text", ["2026년 상반기 신청 건수 120건"]), "sample_text"),
+    "sample_text": (
+        set_key("sample_text", ["2026년 상반기 신청 건수 120건"]),
+        "sample_text",
+    ),
     "fields": (set_key("fields", [{"id": "f1", "label": "담당"}]), "fields"),
     "fields_empty": (set_key("fields", []), "fields"),
     "update": (set_key("update", {"sections": ["s1"], "requests": ["일정"]}), "update"),
-    "conflict_handling": (set_key("conflicts", [{"item": "x", "handling": "add"}]), "conflicts"),
+    "conflict_handling": (
+        set_key("conflicts", [{"item": "x", "handling": "add"}]),
+        "conflicts",
+    ),
     "no_design": (del_design, "design.route"),
     "no_route": (del_route, "design.route"),
     "tool_unknown": (set_route({"tool": "soffice"}), "tool"),
@@ -495,22 +611,77 @@ NEW_VIOLATIONS = {
     "tool_list": (set_route({"tool": ["pandoc"]}), "tool"),
     "tool_map": (set_route({"tool": {"pandoc": None}}), "tool"),
     "pandoc_preset": (set_route({"tool": "pandoc", "preset": "보고서"}), "preset"),
-    "pandoc_template": (set_route(lambda t: {"tool": "pandoc", "template_path": t["hwpx"]}), "template_path"),
-    "gd_preset_and_template": (set_route(lambda t: {"tool": "generate_document", "preset": "보고서",
-                                                    "template_path": t["hwpx"]}), "template_path"),
-    "gd_template_and_pack": (set_route(lambda t: {"tool": "generate_document", "template_path": t["hwpx"],
-                                                  "pack_path": t["pack"]}), "pack_path"),
-    "gd_gate_without_preset": (set_route({"tool": "generate_document", "gate": True}), "gate"),
-    "gd_gate_with_template": (set_route(lambda t: {"tool": "generate_document", "gate": True,
-                                                   "template_path": t["hwpx"]}), "gate"),
-    "gd_gate_not_bool": (set_route({"tool": "generate_document", "preset": "보고서", "gate": "yes"}), "gate"),
-    "gd_preset_empty": (set_route({"tool": "generate_document", "preset": ""}), "preset"),
-    "gd_unknown_key": (set_route({"tool": "generate_document", "reference_doc": "/x.docx"}), "reference_doc"),
-    "copy_extra_key": (set_route(lambda t: {"tool": "copy", "reference_doc": t["docx"]}), "reference_doc"),
-    "path_relative": (set_route({"tool": "pandoc", "reference_doc": "themes/docx/default.docx"}), "절대"),
-    "path_missing": (set_route(lambda t: {"tool": "pandoc", "reference_doc": t["docx"] + ".none"}), "없"),
-    "path_dir": (set_route(lambda t: {"tool": "generate_document",
-                                      "pack_path": str(Path(t["pack"]).parent)}), "pack_path"),
+    "pandoc_template": (
+        set_route(lambda t: {"tool": "pandoc", "template_path": t["hwpx"]}),
+        "template_path",
+    ),
+    "gd_preset_and_template": (
+        set_route(
+            lambda t: {
+                "tool": "generate_document",
+                "preset": "보고서",
+                "template_path": t["hwpx"],
+            }
+        ),
+        "template_path",
+    ),
+    "gd_template_and_pack": (
+        set_route(
+            lambda t: {
+                "tool": "generate_document",
+                "template_path": t["hwpx"],
+                "pack_path": t["pack"],
+            }
+        ),
+        "pack_path",
+    ),
+    "gd_gate_without_preset": (
+        set_route({"tool": "generate_document", "gate": True}),
+        "gate",
+    ),
+    "gd_gate_with_template": (
+        set_route(
+            lambda t: {
+                "tool": "generate_document",
+                "gate": True,
+                "template_path": t["hwpx"],
+            }
+        ),
+        "gate",
+    ),
+    "gd_gate_not_bool": (
+        set_route({"tool": "generate_document", "preset": "보고서", "gate": "yes"}),
+        "gate",
+    ),
+    "gd_preset_empty": (
+        set_route({"tool": "generate_document", "preset": ""}),
+        "preset",
+    ),
+    "gd_unknown_key": (
+        set_route({"tool": "generate_document", "reference_doc": "/x.docx"}),
+        "reference_doc",
+    ),
+    "copy_extra_key": (
+        set_route(lambda t: {"tool": "copy", "reference_doc": t["docx"]}),
+        "reference_doc",
+    ),
+    "path_relative": (
+        set_route({"tool": "pandoc", "reference_doc": "themes/docx/default.docx"}),
+        "절대",
+    ),
+    "path_missing": (
+        set_route(lambda t: {"tool": "pandoc", "reference_doc": t["docx"] + ".none"}),
+        "없",
+    ),
+    "path_dir": (
+        set_route(
+            lambda t: {
+                "tool": "generate_document",
+                "pack_path": str(Path(t["pack"]).parent),
+            }
+        ),
+        "pack_path",
+    ),
 }
 
 
@@ -581,20 +752,31 @@ def test_check_broken_tables_reports_line_only(valid, samples, tmp_path):
 
 # --- agy 리뷰(6번 후속): fields 꼴 검사 ------------------------------------------
 
+
 def _pe_check():
     import sys
+
     scripts = str(PROFILE_EXTRACT.parent)
     if scripts not in sys.path:
         sys.path.insert(0, scripts)
     import _pe_check
+
     return _pe_check
 
 
 def _field(**kw):
-    return {"id": "f1", "label": "담당", "locator": "t:1/r:3/c:3", "constraint": "", **kw}
+    return {
+        "id": "f1",
+        "label": "담당",
+        "locator": "t:1/r:3/c:3",
+        "constraint": "",
+        **kw,
+    }
 
 
-@pytest.mark.parametrize("pattern", ["(?P<123비밀값>.*)", "[홍-가]", r"\N{비밀값}", "(?P=비밀값)"])
+@pytest.mark.parametrize(
+    "pattern", ["(?P<123비밀값>.*)", "[홍-가]", r"\N{비밀값}", "(?P=비밀값)"]
+)
 def test_field_regex_error_reports_position_only(pattern):
     """e.msg에도 정규식 조각이 들어가므로(「bad character range 홍-가」) 위치만 보고합니다."""
     problem = _pe_check().field_problem(_field(constraint=f"re:{pattern}"))
@@ -606,7 +788,9 @@ def test_field_md_front_matter_may_have_empty_locator():
     pc = _pe_check()
     assert pc.field_problem(_field(locator=""), "md") == ""
     assert "locator" in pc.field_problem(_field(locator=""), "docx")
-    assert "locator" in pc.field_problem(_field(locator=None), "md")  # 빈 글만 허용, 키 누락·null은 아님
+    assert "locator" in pc.field_problem(
+        _field(locator=None), "md"
+    )  # 빈 글만 허용, 키 누락·null은 아님
 
 
 @pytest.mark.parametrize("locator", [" t:99/r:1/c:1", "t:1 /r:9/c:1", "t:1/r:1/c:1\n"])
@@ -620,19 +804,32 @@ def test_field_locator_spaces_inside_quotes_pass():
 
 def test_check_locators_reports_locator_not_text():
     fails = []
-    _pe_check().check_locators({"structure": {"guide": "t:99/비밀문구"}}, [{"rows": 2, "cols": 2}], fails)
+    _pe_check().check_locators(
+        {"structure": {"guide": "t:99/비밀문구"}}, [{"rows": 2, "cols": 2}], fails
+    )
     assert len(fails) == 1 and "t:99" in fails[0] and "비밀문구" not in fails[0], fails
 
 
 def test_assemble_profile_warns_unlabeled_fields(tmp_path):
     import sys
+
     sys.path.insert(0, str(PROFILE_EXTRACT.parent))
     import profile_extract
+
     sample = tmp_path / "s.docx"
     sample.write_bytes(b"x")
-    parts = {"numbering": [], "sections": [], "design": {}, "candidates": [], "objects": [], "warnings": [],
-             "fields": [{"id": "f1", "label": " ", "locator": "t:1/r:1/c:1", "constraint": ""},
-                        {"id": "f2", "label": "담당", "locator": "t:1/r:1/c:2", "constraint": ""}]}
+    parts = {
+        "numbering": [],
+        "sections": [],
+        "design": {},
+        "candidates": [],
+        "objects": [],
+        "warnings": [],
+        "fields": [
+            {"id": "f1", "label": " ", "locator": "t:1/r:1/c:1", "constraint": ""},
+            {"id": "f2", "label": "담당", "locator": "t:1/r:1/c:2", "constraint": ""},
+        ],
+    }
     warns = profile_extract.assemble_profile(sample, "docx", "form", parts)["warnings"]
     assert any("이름표를 못 찾은 칸 1개" in w for w in warns), warns
 
@@ -642,5 +839,15 @@ def test_md_numbering_uses_verify_marker_rule():
     _pe_check()  # scripts 경로를 sys.path에 넣음
     import _pe_md
 
-    lines = ["# 제목", "", "2026. 11. 12. 회의", "가. 목적", "(1) 세부", "Ⅰ. 개요", "- 항목", "* 별표", "보통 문장"]
+    lines = [
+        "# 제목",
+        "",
+        "2026. 11. 12. 회의",
+        "가. 목적",
+        "(1) 세부",
+        "Ⅰ. 개요",
+        "- 항목",
+        "* 별표",
+        "보통 문장",
+    ]
     assert _pe_md.numbering(lines) == ["가.", "(1)", "Ⅰ.", "-", "*"]

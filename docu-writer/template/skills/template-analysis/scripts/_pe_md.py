@@ -1,8 +1,17 @@
 """MD: 원문을 줄 단위로 읽음 (제목·파이프 표·목록·앞머리)."""
+
 import re
 from pathlib import Path
 
-from _pe_common import Candidates, UsageError, cell_text, collapse, line_marker, table_entry, unique
+from _pe_common import (
+    Candidates,
+    UsageError,
+    cell_text,
+    collapse,
+    line_marker,
+    table_entry,
+    unique,
+)
 
 FENCE_RE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
@@ -30,7 +39,7 @@ def classify(lines):
     """줄마다 (번호, 글) 중 코드 블록·앞머리 밖의 줄만 냄."""
     out = []
     fence = None
-    for i, line in enumerate(lines[front_matter_end(lines):], front_matter_end(lines)):
+    for i, line in enumerate(lines[front_matter_end(lines) :], front_matter_end(lines)):
         m = FENCE_RE.match(line)
         if m:
             mark = m.group(1)[0]
@@ -70,14 +79,23 @@ def find_tables(lines):
     tables, k = [], 0
     while k < len(body) - 1:
         (i, line), (_, nxt) = body[k], body[k + 1]
-        if "|" in line and is_separator(nxt) and len(split_row(nxt)) == len(split_row(line)):
+        if (
+            "|" in line
+            and is_separator(nxt)
+            and len(split_row(nxt)) == len(split_row(line))
+        ):
             rows = [split_row(line)]
             k += 2
             while k < len(body) and "|" in body[k][1] and body[k][1].strip():
                 rows.append(split_row(body[k][1]))
                 k += 1
-            tables.append({"start": i, "align": [align_of(c) for c in split_row(nxt)],
-                           "rows": [[strip_inline(c) for c in r] for r in rows]})
+            tables.append(
+                {
+                    "start": i,
+                    "align": [align_of(c) for c in split_row(nxt)],
+                    "rows": [[strip_inline(c) for c in r] for r in rows],
+                }
+            )
             continue
         k += 1
     return tables
@@ -100,7 +118,9 @@ def tables(path: Path):
         cols = len(rows[0])
         first = cell_text([rows[0][0]]) if rows[0] else ""
         last_row = [cell_text([c]) for c in rows[-1]]
-        out.append(table_entry(len(out) + 1, len(rows), cols, first, last_row, 0, warnings))
+        out.append(
+            table_entry(len(out) + 1, len(rows), cols, first, last_row, 0, warnings)
+        )
     return out, warnings
 
 
@@ -145,12 +165,17 @@ def numbering(lines):
 
 def front_matter_fields(lines, warnings):
     end = front_matter_end(lines)
-    keys = [m.group(1) for line in lines[1:max(end - 1, 1)]
-            if (m := re.match(r"^([A-Za-z0-9_\-가-힣]+)\s*:", line))]
+    keys = [
+        m.group(1)
+        for line in lines[1 : max(end - 1, 1)]
+        if (m := re.match(r"^([A-Za-z0-9_\-가-힣]+)\s*:", line))
+    ]
     if keys:
         warnings.append("fields: MD 앞머리 키는 locator 문법이 없어 locator를 비움")
-    return [{"id": f"f{n}", "label": k, "locator": "", "constraint": ""}
-            for n, k in enumerate(keys, 1)]
+    return [
+        {"id": f"f{n}", "label": k, "locator": "", "constraint": ""}
+        for n, k in enumerate(keys, 1)
+    ]
 
 
 def body_candidates(lines, table_list):
@@ -177,14 +202,22 @@ def profile_parts(path: Path, mode: str):
     fields = front_matter_fields(lines, warnings) if mode == "form" else []
     if mode == "form" and not fields:
         warnings.append("fields: MD 앞머리 키가 없어 비움")
-    warnings.append("design.page·type·color·styles_allowed: MD에는 서식 정보가 없어 비움")
+    warnings.append(
+        "design.page·type·color·styles_allowed: MD에는 서식 정보가 없어 비움"
+    )
     return {
         "sections": sections(lines),
         "numbering": numbering(lines),
         "fields": fields,
-        "design": {"page": {}, "type": {}, "color": {},
-                   "table": {"align": {f"t:{n}": t["align"] for n, t in enumerate(table_list, 1)}},
-                   "styles_allowed": []},
+        "design": {
+            "page": {},
+            "type": {},
+            "color": {},
+            "table": {
+                "align": {f"t:{n}": t["align"] for n, t in enumerate(table_list, 1)}
+            },
+            "styles_allowed": [],
+        },
         "candidates": body_candidates(lines, table_list),
         "objects": [],
         "warnings": warnings,

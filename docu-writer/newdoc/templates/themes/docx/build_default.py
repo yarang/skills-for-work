@@ -16,6 +16,7 @@ pandoc 스타일 이름은 그대로 두고 한국어 글꼴(맑은 고딕)·A4�
 
 종료 코드: 0 성공, 2 사용법 오류·pandoc 없음·pandoc 실패·쓰기 실패·--out이 이미 있음.
 """
+
 import argparse
 import io
 import shutil
@@ -46,10 +47,15 @@ def pandoc_reference() -> bytes:
     if pandoc is None:
         raise UsageError("pandoc을 찾을 수 없습니다")
     try:
-        proc = subprocess.run([pandoc, "--print-default-data-file", "reference.docx"],
-                              capture_output=True, timeout=120)
+        proc = subprocess.run(
+            [pandoc, "--print-default-data-file", "reference.docx"],
+            capture_output=True,
+            timeout=120,
+        )
     except subprocess.TimeoutExpired as err:
-        raise UsageError("pandoc이 120초 안에 기본 reference.docx를 내지 못했습니다") from err
+        raise UsageError(
+            "pandoc이 120초 안에 기본 reference.docx를 내지 못했습니다"
+        ) from err
     except OSError as err:
         raise UsageError(f"pandoc을 실행할 수 없습니다: {err}") from err
     if proc.returncode != 0 or not proc.stdout:
@@ -121,7 +127,9 @@ def save_new(document, out: Path) -> None:
     buffer = io.BytesIO()
     document.save(buffer)
     out.parent.mkdir(parents=True, exist_ok=True)
-    handle = open(out, "xb")  # 「x」: 이미 있으면 FileExistsError — 남의 파일은 건드리지 않음
+    handle = open(
+        out, "xb"
+    )  # 「x」: 이미 있으면 FileExistsError — 남의 파일은 건드리지 않음
     try:
         with handle:
             handle.write(buffer.getvalue())
@@ -132,9 +140,15 @@ def save_new(document, out: Path) -> None:
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog="build_default.py", description="기본 docx 테마 만들기")
-    parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / "default.docx",
-                        help="만들 파일(기본: 이 파일 옆 default.docx). 이미 있으면 거부합니다.")
+    parser = argparse.ArgumentParser(
+        prog="build_default.py", description="기본 docx 테마 만들기"
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=Path(__file__).resolve().parent / "default.docx",
+        help="만들 파일(기본: 이 파일 옆 default.docx). 이미 있으면 거부합니다.",
+    )
     args = parser.parse_args(argv)
     try:
         if args.out.exists():

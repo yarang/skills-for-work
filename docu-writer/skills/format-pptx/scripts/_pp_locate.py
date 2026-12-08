@@ -1,12 +1,23 @@
 """Locator parsing and resolution for patch_pptx.py (docs/design.md §5, format-pptx SKILL.md)."""
+
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
 
 from _pp_xml import (
-    NS, NON_EDITABLE, graphic_tbl, iter_shapes, paragraphs, ph_info, row_cells,
-    shape_id, shape_kind, sp_tree, table_index, table_rows,
+    NS,
+    NON_EDITABLE,
+    graphic_tbl,
+    iter_shapes,
+    paragraphs,
+    ph_info,
+    row_cells,
+    shape_id,
+    shape_kind,
+    sp_tree,
+    table_index,
+    table_rows,
 )
 
 _SLIDE = r"(?P<sk>sl|new):(?P<sn>\d+)"
@@ -14,7 +25,9 @@ _SHAPE = r"(?:/(?P<hk>ph|sh):(?P<hn>\d+))?"
 _CELL = r"/t/r:(?P<r>\d+)/c:(?P<c>\d+)(?:/p:(?P<cp>\d+))?"
 _TAIL = rf"(?:/p:(?P<p>\d+)|{_CELL})?"
 FULL_RE = re.compile(rf"^{_SLIDE}{_SHAPE}{_TAIL}$")
-ALIAS_RE = re.compile(r"^t:(?P<t>\d+)(?:/r:(?P<r>\d+)/c:(?P<c>\d+)(?:/p:(?P<cp>\d+))?)?$")
+ALIAS_RE = re.compile(
+    r"^t:(?P<t>\d+)(?:/r:(?P<r>\d+)/c:(?P<c>\d+)(?:/p:(?P<cp>\d+))?)?$"
+)
 
 
 class LocError(Exception):
@@ -27,6 +40,7 @@ class Target:
 
     el: Slide (slide), a:txBody (frame), a:p (para), a:tbl (table), shape element (object).
     """
+
     kind: str
     slide_key: tuple
     el: object
@@ -106,8 +120,11 @@ def descend(key: tuple, shape, m) -> Target:
     if gd.get("r"):
         if kind != "table":
             raise LocError("cell locator on a shape that is not a table")
-        tc = _pick(row_cells(_pick(table_rows(graphic_tbl(shape)), int(gd["r"]), "row")),
-                   int(gd["c"]), "column")
+        tc = _pick(
+            row_cells(_pick(table_rows(graphic_tbl(shape)), int(gd["r"]), "row")),
+            int(gd["c"]),
+            "column",
+        )
         return _text_target(key, shape, kind, tc.find("a:txBody", NS), gd.get("cp"))
     if kind == "text":
         return _text_target(key, shape, kind, shape.find("p:txBody", NS), gd.get("p"))

@@ -1,4 +1,5 @@
 """PPTX 디자인 토큰: 슬라이드 크기, 마스터 제목·본문 서체, 테마 색, 표 머리행."""
+
 import re
 
 from lxml import etree
@@ -8,16 +9,32 @@ from _pe_pptx import a, pptx_cell_text, slide_tables
 
 NUMBER_RE = re.compile(r"^[-+]?[\d,]+(?:\.\d+)?\s*[%건원명개회]?$")
 ASPECTS = {"16:9": 16 / 9, "4:3": 4 / 3, "16:10": 16 / 10}
-THEME_SLOTS = ("dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4",
-               "accent5", "accent6", "hlink", "folHlink")
+THEME_SLOTS = (
+    "dk1",
+    "lt1",
+    "dk2",
+    "lt2",
+    "accent1",
+    "accent2",
+    "accent3",
+    "accent4",
+    "accent5",
+    "accent6",
+    "hlink",
+    "folHlink",
+)
 
 
 def page(prs):
     width, height = emu_to_mm(prs.slide_width), emu_to_mm(prs.slide_height)
     ratio = width / height if height else 0
     size = next((name for name, r in ASPECTS.items() if abs(ratio - r) < 0.01), "")
-    return {"size": size or f"{width:g}x{height:g}mm", "width_mm": width, "height_mm": height,
-            "orientation": "landscape" if width >= height else "portrait"}
+    return {
+        "size": size or f"{width:g}x{height:g}mm",
+        "width_mm": width,
+        "height_mm": height,
+        "orientation": "landscape" if width >= height else "portrait",
+    }
 
 
 def theme_root(prs):
@@ -67,8 +84,11 @@ def type_token(master, style, key, fonts, warnings):
     size = rpr.get("sz")
     if not font:
         warnings.append(f"design.type.{key}.font: 서체 이름을 확인 못 해 비움")
-    return {"font": font, "pt": int(size) / 100 if size else "",
-            "bold": rpr.get("b") in ("1", "true")}
+    return {
+        "font": font,
+        "pt": int(size) / 100 if size else "",
+        "bold": rpr.get("b") in ("1", "true"),
+    }
 
 
 def type_tokens(prs, theme, warnings):
@@ -76,8 +96,10 @@ def type_tokens(prs, theme, warnings):
         warnings.append("design.type: 슬라이드 마스터가 없어 비움")
         return {}
     master, fonts = prs.slide_masters[0], theme_fonts(theme)
-    return {"title": type_token(master, "titleStyle", "title", fonts, warnings),
-            "body": type_token(master, "bodyStyle", "body", fonts, warnings)}
+    return {
+        "title": type_token(master, "titleStyle", "title", fonts, warnings),
+        "body": type_token(master, "bodyStyle", "body", fonts, warnings),
+    }
 
 
 def theme_colors(theme, warnings):
@@ -103,7 +125,9 @@ def number_alignment(table) -> str:
             cell = table.cell(r, c)
             if NUMBER_RE.match(pptx_cell_text(cell)):
                 align = cell.text_frame.paragraphs[0].alignment
-                aligns.append(str(align).split(".")[-1].split(" ")[0].lower() if align else "left")
+                aligns.append(
+                    str(align).split(".")[-1].split(" ")[0].lower() if align else "left"
+                )
     return aligns[0] if aligns and len(set(aligns)) == 1 else ""
 
 
@@ -113,13 +137,21 @@ def table_tokens(prs, warnings):
         warnings.append("design.table: 2행 이상인 표가 없어 비움")
         return {}
     table = shape.table
-    runs = [r for c in range(len(table.columns))
-            for p in table.cell(0, c).text_frame.paragraphs for r in p.runs]
+    runs = [
+        r
+        for c in range(len(table.columns))
+        for p in table.cell(0, c).text_frame.paragraphs
+        for r in p.runs
+    ]
     bold = any(r.font.bold for r in runs)
     numbers = number_alignment(table)
     if not numbers:
         warnings.append("design.table.numbers: 숫자 칸 정렬을 정하지 못해 비움")
-    return {"header_bold": bold, "header_row_style": bool(table.first_row), "numbers": numbers}
+    return {
+        "header_bold": bold,
+        "header_row_style": bool(table.first_row),
+        "numbers": numbers,
+    }
 
 
 def design(prs, warnings):

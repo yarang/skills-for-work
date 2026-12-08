@@ -7,6 +7,7 @@
 테스트가 직접 만든 최소 PNG(흰 단색)이고, 다이어그램은 가로세로비 3.0(넓음)과
 1.5(좁음) 두 종류로 준비한다.
 """
+
 import math
 import os
 import re
@@ -32,8 +33,13 @@ sys.path.insert(0, str(SCRIPTS))
 
 from _deck_layouts import DeckContext  # noqa: E402
 from _deck_parse import Assets as DeckAssets, Config as DeckConfig, parse_doc  # noqa: E402
-from _deck_text import (fit_font_size, pill_width_in, text_width_pt, visible_text,  # noqa: E402
-                        widest_word_pt)
+from _deck_text import (  # noqa: E402
+    fit_font_size,
+    pill_width_in,
+    text_width_pt,
+    visible_text,
+    widest_word_pt,
+)
 from _deck_theme import Theme  # noqa: E402
 import build_deck  # noqa: E402
 
@@ -43,18 +49,27 @@ ICONS = ["doc", "search", "share", "chart", "flag"]
 
 # --- 픽스처 -----------------------------------------------------------------------
 
+
 def write_png(path: Path, w: int, h: int) -> Path:
     """zlib+struct로 흰 단색 최소 PNG(8비트 회색조)를 직접 쓴다."""
+
     def chunk(tag: bytes, data: bytes) -> bytes:
         body = tag + data
-        return struct.pack(">I", len(data)) + body + struct.pack(
-            ">I", zlib.crc32(body) & 0xFFFFFFFF)
+        return (
+            struct.pack(">I", len(data))
+            + body
+            + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+        )
 
     path.parent.mkdir(parents=True, exist_ok=True)
     ihdr = struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0)
     raw = b"".join(b"\x00" + b"\xff" * w for _ in range(h))
-    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
-                     + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+    path.write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(raw, 9))
+        + chunk(b"IEND", b"")
+    )
     return path
 
 
@@ -160,7 +175,7 @@ def assets(tmp_path) -> Path:
     for name in ICONS:
         write_png(root / "icons" / f"{name}.png", 64, 64)
     write_png(root / "illustrations" / "cover.png", 400, 300)
-    write_png(root / "diagrams" / "flow-wide.png", 1200, 400)    # 가로세로비 3.0
+    write_png(root / "diagrams" / "flow-wide.png", 1200, 400)  # 가로세로비 3.0
     write_png(root / "diagrams" / "screen-narrow.png", 600, 400)  # 가로세로비 1.5
     return root
 
@@ -172,11 +187,18 @@ def built(tmp_path, assets):
     out = assets / "deck.pptx"
     proc = uv(BUILD, md, "-o", out)
     assert proc.returncode == 0, proc.stderr
-    return {"proc": proc, "prs": Presentation(out), "md": md, "out": out,
-            "assets": assets, "tmp": tmp_path}
+    return {
+        "proc": proc,
+        "prs": Presentation(out),
+        "md": md,
+        "out": out,
+        "assets": assets,
+        "tmp": tmp_path,
+    }
 
 
 # --- 헬퍼 -------------------------------------------------------------------------
+
 
 def find_slide(prs, text):
     for slide in prs.slides:
@@ -193,8 +215,9 @@ def all_text(prs) -> str:
             if sh.has_text_frame:
                 chunks.append(sh.text_frame.text)
             if getattr(sh, "has_table", False) and sh.has_table:
-                chunks.extend(cell.text_frame.text for row in sh.table.rows
-                              for cell in row.cells)
+                chunks.extend(
+                    cell.text_frame.text for row in sh.table.rows for cell in row.cells
+                )
     return "\n".join(chunks)
 
 
@@ -216,6 +239,7 @@ def shapes_by_role(slide, role: str) -> list:
 
 # --- 1 슬라이드 수 ----------------------------------------------------------------
 
+
 def test_slide_count(built):
     # 표지 1 + 목차 1 + 구분(2장짜리 섹션, 8장짜리 섹션) 2 + 내용 11 = 15.
     # 1장짜리 '3. 마무리'는 구분 슬라이드가 없고, 부록은 skip_marker로 통째로 제외.
@@ -228,17 +252,19 @@ def test_slide_count(built):
 
 # --- 2 경계 안 --------------------------------------------------------------------
 
+
 def test_all_shapes_within_bounds(built):
     prs = built["prs"]
     for i, slide in enumerate(prs.slides, 1):
         for sh in slide.shapes:
-            l, t = sh.left / EMU, sh.top / EMU
+            left, t = sh.left / EMU, sh.top / EMU
             r, b = (sh.left + sh.width) / EMU, (sh.top + sh.height) / EMU
-            assert l >= -0.01 and t >= -0.01, (i, sh.name, l, t)
+            assert left >= -0.01 and t >= -0.01, (i, sh.name, left, t)
             assert r <= 13.333 + 0.01 and b <= 7.5 + 0.01, (i, sh.name, r, b)
 
 
 # --- 3 같은 역할 글자 크기 통일(cards) ---------------------------------------------
+
 
 def test_card_body_sizes_unified_to_minimum(built):
     slide = find_slide(built["prs"], "기능 카드")
@@ -248,14 +274,16 @@ def test_card_body_sizes_unified_to_minimum(built):
     assert len(unified) == 1, f"card-body 크기가 들쭉날쭉: {unified}"
     # 짧은 본문 카드 하나만으로 맞췄다면 더 큰 크기가 나온다 — 통일이 실제로 일어남.
     short = min(bodies, key=lambda sh: len(sh.text_frame.text))
-    alone = fit_font_size([short.text_frame.text], short.width / EMU,
-                          short.height / EMU, 18, 12)
+    alone = fit_font_size(
+        [short.text_frame.text], short.width / EMU, short.height / EMU, 18, 12
+    )
     assert next(iter(unified)) < alone, (unified, alone)
     heads = role_sizes(slide, "card-head")
     assert len(heads) == 1, f"card-head 크기가 들쭉날쭉: {heads}"
 
 
 # --- 4 타임라인 설명 통일 ----------------------------------------------------------
+
 
 def test_timeline_desc_sizes_unified(built):
     slide = find_slide(built["prs"], "도입 일정")
@@ -267,6 +295,7 @@ def test_timeline_desc_sizes_unified(built):
 
 # --- 5 skip 섹션 제외 --------------------------------------------------------------
 
+
 def test_skipped_section_absent(built):
     assert "관리자 안내" in built["md"].read_text(encoding="utf-8")  # 원고에는 있다
     assert "관리자 안내" not in all_text(built["prs"])
@@ -275,12 +304,15 @@ def test_skipped_section_absent(built):
 
 # --- 6 visual 주석 JSON 오류 -------------------------------------------------------
 
+
 @pytest.mark.parametrize("payload", ['{"layout": "cards"', '["x"]'])
 def test_visual_json_error_stops(tmp_path, assets, payload):
     md = assets / "bad.md"
     md.write_text(
         f"# 교육 자료\n\n## 1. 섹션\n\n### 카드 구성\n"
-        f"<!-- visual: {payload} -->\n- 항목 하나\n", encoding="utf-8")
+        f"<!-- visual: {payload} -->\n- 항목 하나\n",
+        encoding="utf-8",
+    )
     out = assets / "bad.pptx"
     proc = uv(BUILD, md, "-o", out)
     assert proc.returncode == 1
@@ -290,6 +322,7 @@ def test_visual_json_error_stops(tmp_path, assets, payload):
 
 
 # --- 7 check_bounds 단위 테스트 ----------------------------------------------------
+
 
 def test_check_bounds_reports_slide_and_title():
     prs = Presentation()
@@ -307,12 +340,15 @@ def test_check_bounds_reports_slide_and_title():
 
 # --- 8 fit_font_size 단위 테스트 ---------------------------------------------------
 
+
 def _sk_expected(texts, w, h, mx, mn, check_word=True):
     """SKILL 조건 1·2 수식을 테스트 안에서 다시 계산한 기대값."""
     size = mx
     while size >= mn:
-        lines = sum(max(1, math.ceil(text_width_pt(visible_text(t), size) / (w * 72)))
-                    for t in texts)
+        lines = sum(
+            max(1, math.ceil(text_width_pt(visible_text(t), size) / (w * 72)))
+            for t in texts
+        )
         ok = lines * size * 1.25 <= h * 72
         if ok and check_word:
             ok = max(widest_word_pt(t, size) for t in texts) <= w * 72 * 0.97
@@ -342,11 +378,14 @@ def test_fit_long_code_word_hit_by_word_check():
 
 
 def test_fit_falls_back_to_min():
-    assert fit_font_size(["아주 긴 본문이 좁은 상자에 들어가는 경우"],
-                         0.4, 0.2, 18, 12) == 12
+    assert (
+        fit_font_size(["아주 긴 본문이 좁은 상자에 들어가는 경우"], 0.4, 0.2, 18, 12)
+        == 12
+    )
 
 
 # --- 9 서체 지정 ------------------------------------------------------------------
+
 
 def _run_fonts(run):
     rPr = run._r.find(qn("a:rPr"))
@@ -368,9 +407,13 @@ def test_font_override_applies_to_all_runs(tmp_path, assets):
     seen_code = False
     for slide in prs.slides:
         frames = [sh.text_frame for sh in slide.shapes if sh.has_text_frame]
-        frames.extend(cell.text_frame for sh in slide.shapes
-                      if getattr(sh, "has_table", False) and sh.has_table
-                      for row in sh.table.rows for cell in row.cells)
+        frames.extend(
+            cell.text_frame
+            for sh in slide.shapes
+            if getattr(sh, "has_table", False) and sh.has_table
+            for row in sh.table.rows
+            for cell in row.cells
+        )
         if slide.has_notes_slide:
             frames.append(slide.notes_slide.notes_text_frame)
         for tf in frames:
@@ -387,11 +430,14 @@ def test_font_override_applies_to_all_runs(tmp_path, assets):
 
 # --- 10 알 수 없는 layout ---------------------------------------------------------
 
+
 def test_unknown_layout_error(tmp_path, assets):
     md = assets / "layout.md"
     md.write_text(
         "# 교육 자료\n\n## 1. 섹션\n\n### 이상한 배치\n"
-        "<!-- visual: {\"layout\": \"grid\"} -->\n- 항목 하나\n", encoding="utf-8")
+        '<!-- visual: {"layout": "grid"} -->\n- 항목 하나\n',
+        encoding="utf-8",
+    )
     out = assets / "layout.pptx"
     proc = uv(BUILD, md, "-o", out)
     assert proc.returncode == 1
@@ -401,6 +447,7 @@ def test_unknown_layout_error(tmp_path, assets):
 
 
 # --- 11 그림 배치(비율 경계 2.6) --------------------------------------------------
+
 
 def test_wide_image_is_above_text(built):
     slide = find_slide(built["prs"], "처리 흐름")
@@ -418,12 +465,13 @@ def test_narrow_image_is_left_of_text(built):
 
 # --- 부가 검증: 문서 주석(hero·strip), 자산, config, dump --------------------------
 
+
 def test_doc_comment_hero_and_strip(built):
     cover = built["prs"].slides[0]
-    assert any(sh.name == "image" for sh in cover.shapes)      # hero 일러스트
-    assert any(sh.name == "subtitle" for sh in cover.shapes)   # 표지 부제
+    assert any(sh.name == "image" for sh in cover.shapes)  # hero 일러스트
+    assert any(sh.name == "subtitle" for sh in cover.shapes)  # 표지 부제
     spotlight = find_slide(built["prs"], "어디까지 왔나")
-    assert len(shapes_by_role(spotlight, "pill")) == 4         # strip 단계 4개
+    assert len(shapes_by_role(spotlight, "pill")) == 4  # strip 단계 4개
 
 
 def test_missing_png_error_mentions_render_script(tmp_path, assets):
@@ -462,8 +510,7 @@ def test_config_unknown_key_rejected(tmp_path, assets):
 
 
 def test_config_png_remap_colors_badge_colors(tmp_path, assets):
-    (assets / "diagrams" / "flow-wide.png").rename(
-        assets / "diagrams" / "remapped.png")
+    (assets / "diagrams" / "flow-wide.png").rename(assets / "diagrams" / "remapped.png")
     cfg = assets / "deck.yaml"
     cfg.write_text(
         "png_remap:\n"
@@ -472,7 +519,8 @@ def test_config_png_remap_colors_badge_colors(tmp_path, assets):
         "  secondary: '1B5E20'\n"
         "badge_colors:\n"
         "  승인: emphasis\n",
-        encoding="utf-8")
+        encoding="utf-8",
+    )
     md = assets / "training.md"
     md.write_text(MD, encoding="utf-8")
     out = assets / "deck.pptx"
@@ -481,19 +529,22 @@ def test_config_png_remap_colors_badge_colors(tmp_path, assets):
     prs = Presentation(out)
     slide = find_slide(prs, "문서 종류")
     table = next(sh for sh in slide.shapes if sh.name == "table").table
-    fills = {table.cell(r, 0).text: str(table.cell(r, 2).fill.fore_color.rgb)
-             for r in range(1, 4)}
-    assert fills["보고서"] == "1B5E20"   # colors.secondary 덮어쓰기(기본 배지색)
+    fills = {
+        table.cell(r, 0).text: str(table.cell(r, 2).fill.fore_color.rgb)
+        for r in range(1, 4)
+    }
+    assert fills["보고서"] == "1B5E20"  # colors.secondary 덮어쓰기(기본 배지색)
     assert fills["기획서"] == "1B5E20"
-    assert fills["회의록"] == "F2B53A"   # badge_colors의 테마 색 이름(emphasis)
+    assert fills["회의록"] == "F2B53A"  # badge_colors의 테마 색 이름(emphasis)
 
 
 def test_spotlight_without_strip_errors(tmp_path, assets):
     md = assets / "spot.md"
     md.write_text(
         "# 교육 자료\n\n## 1. 섹션\n\n### 현재 위치\n"
-        "<!-- visual: {\"layout\": \"spotlight\", \"active\": 1} -->\n- 내용\n",
-        encoding="utf-8")
+        '<!-- visual: {"layout": "spotlight", "active": 1} -->\n- 내용\n',
+        encoding="utf-8",
+    )
     proc = uv(BUILD, md, "-o", tmp_path / "spot.pptx")
     assert proc.returncode == 1
     assert "현재 위치" in proc.stderr
@@ -507,8 +558,10 @@ def test_implicit_slide_no_hero_and_divider_false(tmp_path):
         "## 1. 첫 묶음\n\n"
         "이 섹션은 '###' 없이 본문이 바로 온다\n\n"
         "## 2. 여러 장 묶음\n"
-        "<!-- visual: {\"divider\": false} -->\n\n"
-        "### 하나\n- 첫째\n\n### 둘\n- 둘째\n", encoding="utf-8")
+        '<!-- visual: {"divider": false} -->\n\n'
+        "### 하나\n- 첫째\n\n### 둘\n- 둘째\n",
+        encoding="utf-8",
+    )
     out = tmp_path / "mini.pptx"
     proc = uv(BUILD, md, "-o", out)
     assert proc.returncode == 0, proc.stderr
@@ -532,19 +585,22 @@ def test_dump_prints_shape_geometry(tmp_path, assets):
 
 # --- 12 여러 줄 visual 주석 --------------------------------------------------------
 
+
 def test_multiline_visual_comment_parsed(tmp_path, assets):
     md = assets / "multi.md"
     md.write_text(
         "# 교육 자료\n\n## 1. 기능\n\n### 여러 줄 주석 카드\n"
-        "<!-- visual: {\n  \"layout\": \"cards\",\n  \"cols\": 2,\n"
-        "  \"icons\": [\"doc\", \"search\"],\n  \"highlight\": [0]\n} -->\n"
-        "- **하나**: 첫 기능\n- **둘**: 둘째 기능\n", encoding="utf-8")
+        '<!-- visual: {\n  "layout": "cards",\n  "cols": 2,\n'
+        '  "icons": ["doc", "search"],\n  "highlight": [0]\n} -->\n'
+        "- **하나**: 첫 기능\n- **둘**: 둘째 기능\n",
+        encoding="utf-8",
+    )
     out = assets / "multi.pptx"
     proc = uv(BUILD, md, "-o", out)
     assert proc.returncode == 0, proc.stderr
     prs = Presentation(out)
     slide = find_slide(prs, "여러 줄 주석 카드")
-    assert len(shapes_by_role(slide, "card-head")) == 2   # 주석이 슬라이드에 반영됨
+    assert len(shapes_by_role(slide, "card-head")) == 2  # 주석이 슬라이드에 반영됨
     assert len(shapes_by_role(slide, "card-body")) == 2
     assert '"layout"' not in all_text(prs)  # 주석 둘째 줄이 본문이 되지 않음
 
@@ -553,7 +609,9 @@ def test_unclosed_visual_comment_errors(tmp_path, assets):
     md = assets / "unclosed.md"
     md.write_text(
         "# 교육 자료\n\n## 1. 섹션\n\n### 미완성 주석\n"
-        "<!-- visual: {\"layout\": \"cards\"\n- 항목 하나\n", encoding="utf-8")
+        '<!-- visual: {"layout": "cards"\n- 항목 하나\n',
+        encoding="utf-8",
+    )
     out = assets / "unclosed.pptx"
     proc = uv(BUILD, md, "-o", out)
     assert proc.returncode == 1
@@ -563,6 +621,7 @@ def test_unclosed_visual_comment_errors(tmp_path, assets):
 
 
 # --- 13 코드 펜스 -----------------------------------------------------------------
+
 
 def test_code_fence_content_not_parsed(tmp_path, assets):
     md = assets / "fence.md"
@@ -575,52 +634,66 @@ def test_code_fence_content_not_parsed(tmp_path, assets):
         "- 펜스 안 글머리\n"
         "```\n"
         "- 펜스 뒤 글머리\n"
-        "~~~\n- 물결 펜스 안 글머리\n~~~\n", encoding="utf-8")
+        "~~~\n- 물결 펜스 안 글머리\n~~~\n",
+        encoding="utf-8",
+    )
     out = assets / "fence.pptx"
     proc = uv(BUILD, md, "-o", out)
     assert proc.returncode == 0, proc.stderr
     prs = Presentation(out)
     text = all_text(prs)
-    assert "가짜" not in text                    # 펜스 안 '##'·'###'은 구조가 아니다
-    assert "펜스 안" not in text                 # 펜스 몸통은 슬라이드 본문에 없다
+    assert "가짜" not in text  # 펜스 안 '##'·'###'은 구조가 아니다
+    assert "펜스 안" not in text  # 펜스 몸통은 슬라이드 본문에 없다
     slide = find_slide(prs, "코드가 섞인 슬라이드")
-    bullets = "\n".join(sh.text_frame.text for sh in slide.shapes
-                        if sh.name == "bullet-body")
-    assert "첫 글머리" in bullets and "펜스 뒤 글머리" in bullets  # 닫는 펜스 뒤는 남는다
-    assert len(prs.slides) == 1 + 1 + 1          # 표지 + 목차 + 내용 1(섹션도 1개)
+    bullets = "\n".join(
+        sh.text_frame.text for sh in slide.shapes if sh.name == "bullet-body"
+    )
+    assert (
+        "첫 글머리" in bullets and "펜스 뒤 글머리" in bullets
+    )  # 닫는 펜스 뒤는 남는다
+    assert len(prs.slides) == 1 + 1 + 1  # 표지 + 목차 + 내용 1(섹션도 1개)
 
 
 # --- 14 본문 줄 skip 표시와 문서·섹션 수준 주석 오류 ---------------------------------
+
 
 def test_body_line_skip_marker_excludes_section(tmp_path, assets):
     md = assets / "skipbody.md"
     md.write_text(
         "# 교육 자료\n\n## 1. 남는 섹션\n\n### 내용\n- 남는 글머리\n\n"
         "## 2. 빠지는 섹션\n\n### 내용\n- 이 섹션은 덱에 넣지 않음\n\n"
-        "## 3. 또 남는 섹션\n\n### 내용\n- 또 남는 글머리\n", encoding="utf-8")
+        "## 3. 또 남는 섹션\n\n### 내용\n- 또 남는 글머리\n",
+        encoding="utf-8",
+    )
     out = assets / "skipbody.pptx"
     proc = uv(BUILD, md, "-o", out)
     assert proc.returncode == 0, proc.stderr
     prs = Presentation(out)
     text = all_text(prs)
-    assert "빠지는 섹션" not in text            # 본문 줄 표시 하나로 섹션 전체 제외
+    assert "빠지는 섹션" not in text  # 본문 줄 표시 하나로 섹션 전체 제외
     assert "남는 섹션" in text and "또 남는 섹션" in text
     agenda = prs.slides[1]
-    agenda_text = "\n".join(sh.text_frame.text for sh in agenda.shapes
-                            if sh.has_text_frame)
-    assert "빠지는" not in agenda_text           # 목차 카드에서도 빠진다
+    agenda_text = "\n".join(
+        sh.text_frame.text for sh in agenda.shapes if sh.has_text_frame
+    )
+    assert "빠지는" not in agenda_text  # 목차 카드에서도 빠진다
 
 
-@pytest.mark.parametrize("name, expect_title", [
-    # 문서 수준 오류는 문서 제목을, 섹션 수준 오류는 섹션 제목을 담는다.
-    ("doc", "자료 제목"),
-    ("section", "첫 섹션"),
-])
+@pytest.mark.parametrize(
+    "name, expect_title",
+    [
+        # 문서 수준 오류는 문서 제목을, 섹션 수준 오류는 섹션 제목을 담는다.
+        ("doc", "자료 제목"),
+        ("section", "첫 섹션"),
+    ],
+)
 def test_visual_json_error_has_title(tmp_path, assets, name, expect_title):
     if name == "doc":
         body = "# 자료 제목\n\n<!-- visual: [1] -->\n\n## 1. 섹션\n\n### 내용\n- 항목\n"
     else:
-        body = "# 자료 제목\n\n## 1. 첫 섹션\n<!-- visual: 123 -->\n\n### 내용\n- 항목\n"
+        body = (
+            "# 자료 제목\n\n## 1. 첫 섹션\n<!-- visual: 123 -->\n\n### 내용\n- 항목\n"
+        )
     md = assets / f"bad-{name}.md"
     md.write_text(body, encoding="utf-8")
     proc = uv(BUILD, md, "-o", assets / f"bad-{name}.pptx")
@@ -630,6 +703,7 @@ def test_visual_json_error_has_title(tmp_path, assets, name, expect_title):
 
 
 # --- 15 글자 폭·알약 폭 상수(손계산) -------------------------------------------------
+
 
 def test_char_width_constants():
     assert text_width_pt("가나다라마바사아자차", 10) == 100.0  # 전각 10자 × 1.0em
@@ -645,16 +719,19 @@ def test_pill_width_hand_computed():
 
 # --- 16 그림 배치 비율 경계(2.6) ----------------------------------------------------
 
+
 def test_image_ratio_boundary(tmp_path, assets):
-    write_png(assets / "diagrams" / "edge-exact.png", 520, 200)   # 520/200 = 2.6 정확히
-    write_png(assets / "diagrams" / "edge-under.png", 518, 200)   # 518/200 = 2.59
+    write_png(assets / "diagrams" / "edge-exact.png", 520, 200)  # 520/200 = 2.6 정확히
+    write_png(assets / "diagrams" / "edge-under.png", 518, 200)  # 518/200 = 2.59
     md = assets / "edge.md"
     md.write_text(
         "# 교육 자료\n\n## 1. 그림\n\n### 비율 경계 넓음\n"
-        "<!-- visual: {\"layout\": \"image\"} -->\n![넓게](diagrams/edge-exact.svg)\n"
+        '<!-- visual: {"layout": "image"} -->\n![넓게](diagrams/edge-exact.svg)\n'
         "- 그림 아래로 오는 글머리\n\n### 비율 경계 좁음\n"
-        "<!-- visual: {\"layout\": \"image\"} -->\n![조금 좁게](diagrams/edge-under.svg)\n"
-        "- 그림 오른쪽으로 오는 글머리\n", encoding="utf-8")
+        '<!-- visual: {"layout": "image"} -->\n![조금 좁게](diagrams/edge-under.svg)\n'
+        "- 그림 오른쪽으로 오는 글머리\n",
+        encoding="utf-8",
+    )
     out = assets / "edge.pptx"
     proc = uv(BUILD, md, "-o", out)
     assert proc.returncode == 0, proc.stderr
@@ -662,7 +739,7 @@ def test_image_ratio_boundary(tmp_path, assets):
     wide = find_slide(prs, "비율 경계 넓음")
     wide_img = [sh for sh in wide.shapes if sh.name == "image"][0]
     wide_text_top = min(sh.top for sh in wide.shapes if sh.name == "bullet-body")
-    assert wide_img.top < wide_text_top        # 2.6은 이상 → 위 그림·아래 글
+    assert wide_img.top < wide_text_top  # 2.6은 이상 → 위 그림·아래 글
     two = find_slide(prs, "비율 경계 좁음")
     two_img = [sh for sh in two.shapes if sh.name == "image"][0]
     two_text_l = min(sh.left for sh in two.shapes if sh.name == "bullet-body")
@@ -671,17 +748,20 @@ def test_image_ratio_boundary(tmp_path, assets):
 
 # --- 17 steps: 단계마다 자기 상자로 맞춤(줄 수 합산 회귀 방지) ------------------------
 
+
 def test_steps_fit_per_column_not_summed(tmp_path, assets):
     # 각 단계는 혼자 24pt에 들어간다(3줄 이내). 합산 버그라면 5단계 15줄이라 최소 15pt.
     md = assets / "steps.md"
     md.write_text(
         "# 교육 자료\n\n## 1. 절차\n\n### 다섯 단계 절차\n"
-        "<!-- visual: {\"layout\": \"steps\"} -->\n"
+        '<!-- visual: {"layout": "steps"} -->\n'
         "- 주제와 독자를 먼저 정합니다\n"
         "- 표준 서식을 골라 초안을 씁니다\n"
         "- 동료 검토를 받아 고칩니다\n"
         "- 최종본을 공유 드라이브에 올립니다\n"
-        "- 다음 주 계획을 함께 적어 둡니다\n", encoding="utf-8")
+        "- 다음 주 계획을 함께 적어 둡니다\n",
+        encoding="utf-8",
+    )
     out = assets / "steps.pptx"
     proc = uv(BUILD, md, "-o", out)
     assert proc.returncode == 0, proc.stderr
@@ -689,22 +769,24 @@ def test_steps_fit_per_column_not_summed(tmp_path, assets):
     slide = find_slide(prs, "다섯 단계 절차")
     sizes = role_sizes(slide, "step-text")
     assert len(sizes) == 1
-    assert sizes == {24.0}                     # 단계 각각이면 상한 24pt 그대로
+    assert sizes == {24.0}  # 단계 각각이면 상한 24pt 그대로
 
 
 # --- 18 목차 극단: 섹션 0개·10개 ---------------------------------------------------
+
 
 def test_agenda_zero_sections_ends_after_cover(tmp_path):
     md = tmp_path / "none.md"
     md.write_text(
         "# 묶음 교육 자료\n\n> 대상: 전 직원\n\n"
         "## 부록. 관리자 안내 (덱에 넣지 않음)\n\n### 계정 관리\n- 관리자 화면\n",
-        encoding="utf-8")
+        encoding="utf-8",
+    )
     out = tmp_path / "none.pptx"
     proc = uv(BUILD, md, "-o", out)
     assert proc.returncode == 0, proc.stderr
     prs = Presentation(out)
-    assert len(prs.slides) == 1                # 섹션 0개 → 목차 없이 표지로 끝난다
+    assert len(prs.slides) == 1  # 섹션 0개 → 목차 없이 표지로 끝난다
 
 
 def test_agenda_ten_sections_all_shapes_positive(tmp_path, assets):
@@ -724,6 +806,7 @@ def test_agenda_ten_sections_all_shapes_positive(tmp_path, assets):
 
 # --- 19 check_bounds: 크기 0 이하 + 실제 호출 ---------------------------------------
 
+
 def test_check_bounds_catches_nonpositive_shape():
     prs = Presentation()
     prs.slide_width = Inches(13.333)
@@ -739,16 +822,19 @@ def test_check_bounds_catches_nonpositive_shape():
 
 def test_build_deck_calls_check_bounds(monkeypatch, assets):
     calls: list[int] = []
-    monkeypatch.setattr(build_deck, "check_bounds",
-                        lambda prs, titles: calls.append(len(titles)))
+    monkeypatch.setattr(
+        build_deck, "check_bounds", lambda prs, titles: calls.append(len(titles))
+    )
     doc = parse_doc(MD, DeckConfig())
-    ctx = DeckContext(assets=DeckAssets(assets), theme=Theme(),
-                      strip=doc.visual.get("strip"))
+    ctx = DeckContext(
+        assets=DeckAssets(assets), theme=Theme(), strip=doc.visual.get("strip")
+    )
     prs = build_deck.build_deck(doc, ctx)
     assert calls == [len(prs.slides._sldIdLst)]  # 저장 전에 딱 한 번, 슬라이드 수만큼
 
 
 # --- 20 목차 카드 이름 크기 통일(긴 섹션 이름 하나) ----------------------------------
+
 
 def test_agenda_card_body_sizes_unified(tmp_path, assets):
     long_name = " ".join(["긴 이름"] * 40)
@@ -757,17 +843,20 @@ def test_agenda_card_body_sizes_unified(tmp_path, assets):
         "# 교육 자료\n\n"
         "## 1. 짧은 이름\n\n### 내용\n- 항목\n\n"
         f"## 2. {long_name}\n\n### 내용\n- 항목\n\n"
-        "## 3. 또 짧은 이름\n\n### 내용\n- 항목\n", encoding="utf-8")
+        "## 3. 또 짧은 이름\n\n### 내용\n- 항목\n",
+        encoding="utf-8",
+    )
     out = assets / "longsec.pptx"
     proc = uv(BUILD, md, "-o", out)
     assert proc.returncode == 0, proc.stderr
     prs = Presentation(out)
     sizes = role_sizes(prs.slides[1], "card-body")
-    assert len(sizes) == 1                     # 모든 카드가 같은 크기
-    assert next(iter(sizes)) < 18.0            # 긴 이름이 끌어내린 최솟값(짧은 이름만은 18)
+    assert len(sizes) == 1  # 모든 카드가 같은 크기
+    assert next(iter(sizes)) < 18.0  # 긴 이름이 끌어내린 최솟값(짧은 이름만은 18)
 
 
 # --- 21 render_svgs.sh ---------------------------------------------------------------
+
 
 def _fake_chrome(tmp_path: Path) -> Path:
     """--screenshot=경로 인자를 받아 그 자리에 작은 PNG를 쓰는 가짜 크롬."""
@@ -775,16 +864,20 @@ def _fake_chrome(tmp_path: Path) -> Path:
     script.write_text(
         "#!/bin/sh\n"
         'for a in "$@"; do case "$a" in --screenshot=*) out="${a#--screenshot=}";; esac; done\n'
-        'printf \'\\211PNG\\r\\n\\032\\n\' > "${out:?screenshot 인자가 없습니다}"\n',
-        encoding="utf-8")
+        "printf '\\211PNG\\r\\n\\032\\n' > \"${out:?screenshot 인자가 없습니다}\"\n",
+        encoding="utf-8",
+    )
     script.chmod(0o755)
     return script
 
 
 def _run_render(assets_dir: Path, chrome: Path, *args: str):
-    return subprocess.run(["/bin/bash", str(RENDER_SVGS), str(assets_dir), *args],
-                          capture_output=True, text=True,
-                          env={**os.environ, "CHROME": str(chrome)})
+    return subprocess.run(
+        ["/bin/bash", str(RENDER_SVGS), str(assets_dir), *args],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "CHROME": str(chrome)},
+    )
 
 
 def test_render_svgs_no_diagrams_succeeds(tmp_path):
@@ -796,8 +889,9 @@ def test_render_svgs_no_diagrams_succeeds(tmp_path):
 
 
 def test_render_svgs_usage_error(tmp_path):
-    proc = subprocess.run(["/bin/bash", str(RENDER_SVGS)],
-                          capture_output=True, text=True)
+    proc = subprocess.run(
+        ["/bin/bash", str(RENDER_SVGS)], capture_output=True, text=True
+    )
     assert proc.returncode == 2
     assert "사용법" in proc.stderr
 
@@ -807,7 +901,8 @@ def test_render_svgs_renders_icon_with_fake_chrome(tmp_path):
     (assets / "icons").mkdir(parents=True)
     (assets / "icons" / "a.svg").write_text(
         '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"></svg>',
-        encoding="utf-8")
+        encoding="utf-8",
+    )
     proc = _run_render(assets, _fake_chrome(tmp_path))
     assert proc.returncode == 0, proc.stderr
     png = assets / "icons" / "a.png"

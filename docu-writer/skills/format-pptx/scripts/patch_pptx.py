@@ -11,6 +11,7 @@
 Contract: skills/format-pptx/SKILL.md 「작성 (⑤) — patch_pptx.py」.
 Exit codes: 0 all applied; 1 failed edits (no output written); 2 usage/environment error.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -75,7 +76,9 @@ def load_yaml(path: Path, what: str):
     try:
         return yaml.safe_load(path.read_text(encoding="utf-8"))
     except (yaml.YAMLError, UnicodeDecodeError) as exc:
-        raise UsageError(f"cannot parse {what} {path}: {yaml_error_brief(exc)}") from exc
+        raise UsageError(
+            f"cannot parse {what} {path}: {yaml_error_brief(exc)}"
+        ) from exc
 
 
 def check_out(sample: Path, out: Path) -> None:
@@ -122,8 +125,12 @@ def plan_edits(prs, edits, allowed) -> tuple[Planner, list[dict]]:
 
 
 def report(applied: int, failed: list, warnings: list) -> None:
-    print(json.dumps({"applied": applied, "failed": failed, "warnings": warnings},
-                     ensure_ascii=False))
+    print(
+        json.dumps(
+            {"applied": applied, "failed": failed, "warnings": warnings},
+            ensure_ascii=False,
+        )
+    )
 
 
 def cmd_apply(args) -> int:
@@ -166,7 +173,9 @@ def save(prs, out: Path) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="patch_pptx.py", description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(
+        prog="patch_pptx.py", description=__doc__.splitlines()[0]
+    )
     sub = parser.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("dump", help="write the locator skeleton of a sample deck")
     d.add_argument("sample")

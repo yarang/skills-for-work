@@ -3,6 +3,7 @@
 계약: docs/design.md §9.3. 사용자 항목이 같은 키(테마 `<형식>/<이름>`, 고정 `id`)의
 플러그인 항목을 덮어씁니다. 상대 경로는 그 항목을 정의한 catalog.yaml 폴더 기준입니다.
 """
+
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,7 +11,9 @@ from pathlib import Path
 import yaml
 
 FORMATS = ("md", "docx", "hwpx")
-PLUGIN_CATALOG = Path(__file__).resolve().parent.parent.parent.parent / "templates/catalog.yaml"
+PLUGIN_CATALOG = (
+    Path(__file__).resolve().parent.parent.parent.parent / "templates/catalog.yaml"
+)
 USER_ENV = "DOCU_WRITER_TEMPLATES"
 
 
@@ -32,6 +35,7 @@ class Catalog:
 @dataclass(frozen=True)
 class Item:
     """합친 뒤의 항목 하나와 그 출처."""
+
     key: str
     entry: object
     catalog: Catalog
@@ -88,8 +92,14 @@ def load_catalog(path: Path, source: str) -> Catalog:
         raise CatalogError(f"카탈로그 파일이 없습니다: {path}")
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (yaml.YAMLError, UnicodeDecodeError, OSError) as err:  # OSError: 권한 없음 등 (리뷰 3차 M7)
-        raise CatalogError(f"카탈로그를 읽을 수 없습니다: {path}: {yaml_error_brief(err)}") from err
+    except (
+        yaml.YAMLError,
+        UnicodeDecodeError,
+        OSError,
+    ) as err:  # OSError: 권한 없음 등 (리뷰 3차 M7)
+        raise CatalogError(
+            f"카탈로그를 읽을 수 없습니다: {path}: {yaml_error_brief(err)}"
+        ) from err
     if not isinstance(data, dict):
         raise CatalogError(f"카탈로그 최상위가 매핑이 아닙니다: {path}")
     version = data.get("catalog_version")
@@ -114,7 +124,9 @@ def theme_items(catalog: Catalog) -> list[Item]:
     items = []
     for fmt, named in themes.items():
         if isinstance(named, dict):
-            items.extend(Item(f"{fmt}/{name}", entry, catalog) for name, entry in named.items())
+            items.extend(
+                Item(f"{fmt}/{name}", entry, catalog) for name, entry in named.items()
+            )
     return items
 
 
@@ -122,7 +134,9 @@ def fixed_items(catalog: Catalog) -> list[Item]:
     fixed = catalog.data.get("fixed") or []
     if not isinstance(fixed, list):
         return []
-    return [Item(str(e.get("id")) if isinstance(e, dict) else "", e, catalog) for e in fixed]
+    return [
+        Item(str(e.get("id")) if isinstance(e, dict) else "", e, catalog) for e in fixed
+    ]
 
 
 def merged_themes(catalogs: list[Catalog]) -> dict[str, Item]:

@@ -16,16 +16,37 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Inches, Pt
 
 from _deck_parse import Assets, png_size
-from _deck_shapes import (add_bullet_par, add_example_bubble, add_icon_circle,
-                          add_pill, add_round_rect, add_runs, add_textbox,
-                          set_font, set_shape_text)
+from _deck_shapes import (
+    add_bullet_par,
+    add_example_bubble,
+    add_icon_circle,
+    add_pill,
+    add_round_rect,
+    add_runs,
+    add_textbox,
+    set_font,
+    set_shape_text,
+)
 from _deck_text import fit_font_size, pill_width_in, unified_min, visible_text
-from _deck_theme import (CARD_GAP_IN, CARD_ICON_D_IN, CONTENT_BOTTOM_IN, CONTENT_R_IN,
-                         CONTENT_TOP_IN, CONTENT_W_IN, FOOTER_TOP_IN, MARGIN_L_IN,
-                         SLIDE_H_IN, PILL_LABEL_PT, PILL_HEIGHT_PAD_IN,
-                         TEXT_INSET_IN, Theme, resolve_color)
+from _deck_theme import (
+    CARD_GAP_IN,
+    CARD_ICON_D_IN,
+    CONTENT_BOTTOM_IN,
+    CONTENT_R_IN,
+    CONTENT_TOP_IN,
+    CONTENT_W_IN,
+    FOOTER_TOP_IN,
+    MARGIN_L_IN,
+    SLIDE_H_IN,
+    PILL_LABEL_PT,
+    PILL_HEIGHT_PAD_IN,
+    TEXT_INSET_IN,
+    Theme,
+    resolve_color,
+)
 
 # ── 문맥 ───────────────────────────────────────────────────────
+
 
 @dataclass
 class DeckContext:
@@ -33,7 +54,7 @@ class DeckContext:
 
     assets: Assets
     theme: Theme
-    strip: list[str] | None = None       # spotlight 단계 이름(문서 주석이 config보다 우선)
+    strip: list[str] | None = None  # spotlight 단계 이름(문서 주석이 config보다 우선)
     badge_colors: dict[str, str] = field(default_factory=dict)  # 배지 글 → 색
 
     def badge_color(self, text: str) -> str:
@@ -61,15 +82,28 @@ def display_title(title: str, visual: dict) -> str:
     return title
 
 
-def add_header(slide, title: str, ctx: DeckContext, icon: str | None = None,
-               badge: str | None = None, dark: bool = False):
+def add_header(
+    slide,
+    title: str,
+    ctx: DeckContext,
+    icon: str | None = None,
+    badge: str | None = None,
+    dark: bool = False,
+):
     """섹션 아이콘 원 + 번호(보조색)/제목(주색) 두 run. 강조 막대 선은 없다."""
     theme = ctx.theme
     left = MARGIN_L_IN
     if icon:
-        add_icon_circle(slide, ctx.assets, theme, icon, Inches(MARGIN_L_IN),
-                        Inches(0.42), Inches(0.6),
-                        theme.primary_deep if dark else theme.primary)
+        add_icon_circle(
+            slide,
+            ctx.assets,
+            theme,
+            icon,
+            Inches(MARGIN_L_IN),
+            Inches(0.42),
+            Inches(0.6),
+            theme.primary_deep if dark else theme.primary,
+        )
         left = 1.4
     width = CONTENT_R_IN - left - (1.7 if badge else 0.2)
     box, tf = add_textbox(slide, Inches(left), Inches(0.32), Inches(width), Inches(0.8))
@@ -83,28 +117,47 @@ def add_header(slide, title: str, ctx: DeckContext, icon: str | None = None,
         num.text = m.group(1) + " "
         rest.text = m.group(2)
         set_font(num, theme.font, 28, bold=True, color=theme.secondary)
-        set_font(rest, theme.font, 28, bold=True,
-                 color=theme.white if dark else theme.primary)
+        set_font(
+            rest,
+            theme.font,
+            28,
+            bold=True,
+            color=theme.white if dark else theme.primary,
+        )
     else:
         run = p.add_run()
         run.text = title
-        set_font(run, theme.font, 28, bold=True,
-                 color=theme.white if dark else theme.primary)
+        set_font(
+            run, theme.font, 28, bold=True, color=theme.white if dark else theme.primary
+        )
     if badge:
-        add_pill(slide, theme, badge, Inches(CONTENT_R_IN), Inches(0.5),
-                 theme.emphasis, theme.badge_text, bold=True)
+        add_pill(
+            slide,
+            theme,
+            badge,
+            Inches(CONTENT_R_IN),
+            Inches(0.5),
+            theme.emphasis,
+            theme.badge_text,
+            bold=True,
+        )
 
 
 def add_footer(prs, slide, ctx: DeckContext, dark: bool = False):
-    box, tf = add_textbox(slide, Inches(12.13), Inches(FOOTER_TOP_IN), Inches(1.0),
-                          Inches(0.3))
+    box, tf = add_textbox(
+        slide, Inches(12.13), Inches(FOOTER_TOP_IN), Inches(1.0), Inches(0.3)
+    )
     box.name = "footer"
     p = tf.paragraphs[0]
     p.alignment = PP_ALIGN.RIGHT
     run = p.add_run()
     run.text = str(len(prs.slides))
-    set_font(run, ctx.theme.font, 10,
-             color=ctx.theme.tint_text if dark else ctx.theme.text_faint)
+    set_font(
+        run,
+        ctx.theme.font,
+        10,
+        color=ctx.theme.tint_text if dark else ctx.theme.text_faint,
+    )
 
 
 def add_notes(slide, notes: list[str], theme: Theme):
@@ -116,6 +169,7 @@ def add_notes(slide, notes: list[str], theme: Theme):
 
 
 # ── 글머리 분류 공통 규칙 ──────────────────────────────────────
+
 
 def split_bullets(bullets: list[str]) -> tuple[list[str], list[str]]:
     """일반 글머리와 '예:' 글머리(말풍선 행)를 나눈다."""
@@ -130,7 +184,9 @@ def take_chips(visual: dict, bullets: list[str], where: str):
         return None, bullets
     last = bullets[-1] if bullets else ""
     if ":" not in last:
-        raise ValueError(f"[{where}] chips 글머리에 ':'가 없습니다: {last or '(글머리 없음)'}")
+        raise ValueError(
+            f"[{where}] chips 글머리에 ':'가 없습니다: {last or '(글머리 없음)'}"
+        )
     label, _, rest = last.partition(":")
     items = [c.strip() for c in rest.split(",") if c.strip()]
     return (label.strip(), items), bullets[:-1]
@@ -140,7 +196,9 @@ def check_icons(where: str, visual: dict, expected: int) -> list[str]:
     icons = visual.get("icons")
     got = len(icons) if isinstance(icons, list) else 0
     if not isinstance(icons, list) or got != expected:
-        raise ValueError(f"[{where}] icons 개수({got})가 항목 수({expected})와 다릅니다")
+        raise ValueError(
+            f"[{where}] icons 개수({got})가 항목 수({expected})와 다릅니다"
+        )
     return icons
 
 
@@ -170,8 +228,9 @@ def draw_chips(slide, ctx: DeckContext, chips, bottom: float) -> float:
         y = top + i * line_h
         for cx, w, (kind, text) in entries:
             if kind == "label":
-                box, tf = add_textbox(slide, Inches(cx), Inches(y),
-                                      Inches(w), Inches(line_h))
+                box, tf = add_textbox(
+                    slide, Inches(cx), Inches(y), Inches(w), Inches(line_h)
+                )
                 box.name = "pill"
                 tf.word_wrap = False
                 tf.margin_left = tf.margin_right = 0
@@ -179,51 +238,105 @@ def draw_chips(slide, ctx: DeckContext, chips, bottom: float) -> float:
                 tf.vertical_anchor = MSO_ANCHOR.MIDDLE
                 run = tf.paragraphs[0].add_run()
                 run.text = text
-                set_font(run, theme.font, PILL_LABEL_PT, bold=True,
-                         color=theme.secondary)
+                set_font(
+                    run, theme.font, PILL_LABEL_PT, bold=True, color=theme.secondary
+                )
             else:
                 h = PILL_LABEL_PT / 72.0 + PILL_HEIGHT_PAD_IN
-                shape = add_round_rect(slide, Inches(cx), Inches(y + (line_h - h) / 2),
-                                       Inches(w), Inches(h), theme.tint)
+                shape = add_round_rect(
+                    slide,
+                    Inches(cx),
+                    Inches(y + (line_h - h) / 2),
+                    Inches(w),
+                    Inches(h),
+                    theme.tint,
+                )
                 shape.adjustments[0] = 0.5
-                set_shape_text(shape, text, theme, PILL_LABEL_PT, theme.primary,
-                               bold=False)
+                set_shape_text(
+                    shape, text, theme, PILL_LABEL_PT, theme.primary, bold=False
+                )
                 shape.name = "pill"
     return line_h * len(rows)
 
 
-def stack_bubbles(slide, examples: list[str], ctx: DeckContext, left: float,
-                  top: float, width: float, height: float):
+def stack_bubbles(
+    slide,
+    examples: list[str],
+    ctx: DeckContext,
+    left: float,
+    top: float,
+    width: float,
+    height: float,
+):
     """예시 말풍선 여러 개를 영역 안에 세로로 나눠 그린다."""
     if not examples:
         return
     gap = 0.14
     h = (height - gap * (len(examples) - 1)) / len(examples)
     for i, ex in enumerate(examples):
-        add_example_bubble(slide, ex, Inches(left), Inches(top + i * (h + gap)),
-                           Inches(width), Inches(h), ctx.theme)
+        add_example_bubble(
+            slide,
+            ex,
+            Inches(left),
+            Inches(top + i * (h + gap)),
+            Inches(width),
+            Inches(h),
+            ctx.theme,
+        )
 
 
-def draw_bullets(slide, ctx: DeckContext, bullets: list[str], l: float, t: float,
-                 w: float, h: float, max_pt: float, min_pt: float,
-                 size: float | None = None) -> float:
+def draw_bullets(
+    slide,
+    ctx: DeckContext,
+    bullets: list[str],
+    left: float,
+    t: float,
+    w: float,
+    h: float,
+    max_pt: float,
+    min_pt: float,
+    size: float | None = None,
+) -> float:
     """글머리를 fit하여 그리고 쓴 글자 크기를 돌려준다. size를 주면 그대로 쓴다."""
     if size is None:
         size = fit_font_size(bullets, w - 0.45, h, max_pt, min_pt)
-    box, tf = add_textbox(slide, Inches(l), Inches(t), Inches(w), Inches(h))
+    box, tf = add_textbox(slide, Inches(left), Inches(t), Inches(w), Inches(h))
     box.name = "bullet-body"
     for i, b in enumerate(bullets):
-        add_bullet_par(tf, b, ctx.theme, size, first=i == 0, space_after=8,
-                       bold_color=ctx.theme.primary)
+        add_bullet_par(
+            tf,
+            b,
+            ctx.theme,
+            size,
+            first=i == 0,
+            space_after=8,
+            bold_color=ctx.theme.primary,
+        )
     return size
 
 
-def centered_cell(slide, ctx: DeckContext, text: str, cx: float, top: float,
-                  col_w: float, h: float, size: float, color: str, bold: bool = True,
-                  wrap: bool = True, name: str = "step-text"):
+def centered_cell(
+    slide,
+    ctx: DeckContext,
+    text: str,
+    cx: float,
+    top: float,
+    col_w: float,
+    h: float,
+    size: float,
+    color: str,
+    bold: bool = True,
+    wrap: bool = True,
+    name: str = "step-text",
+):
     """가운데 정렬 한 칸(타임라인 제목·설명, equation 라벨·연산자 공용)."""
-    box, tf = add_textbox(slide, Inches(cx - col_w / 2 + 0.05), Inches(top),
-                          Inches(col_w - 0.1), Inches(h))
+    box, tf = add_textbox(
+        slide,
+        Inches(cx - col_w / 2 + 0.05),
+        Inches(top),
+        Inches(col_w - 0.1),
+        Inches(h),
+    )
     box.name = name
     tf.word_wrap = wrap
     p = tf.paragraphs[0]
@@ -252,8 +365,9 @@ def add_title_slide(prs, blank, doc, ctx: DeckContext):
         png = ctx.assets.illustration_png(hero)
         px_w, px_h = png_size(png)
         w = Inches(5.4)
-        pic = slide.shapes.add_picture(str(png), Inches(7.4), Inches(1.2), w,
-                                       int(w * px_h / px_w))
+        pic = slide.shapes.add_picture(
+            str(png), Inches(7.4), Inches(1.2), w, int(w * px_h / px_w)
+        )
         pic.name = "image"
     main, _, sub = doc.title.partition(" — ")
     if sub:
@@ -292,7 +406,9 @@ def add_agenda_slide(prs, blank, doc, ctx: DeckContext):
     secs = doc.sections
     cols, card_h = _agenda_grid(len(secs))
     if card_h < 1.2:
-        raise ValueError(f"목차를 그릴 수 없습니다: 섹션이 너무 많습니다({len(secs)}개)")
+        raise ValueError(
+            f"목차를 그릴 수 없습니다: 섹션이 너무 많습니다({len(secs)}개)"
+        )
     card_w = (CONTENT_W_IN - CARD_GAP_IN * (cols - 1)) / cols
     # 카드 안 배치는 카드 높이에 비례하게: 아이콘·번호를 줄이고 이름이 남은 높이를 쓴다.
     inset = min(0.28, card_w * 0.12, card_h * 0.12)
@@ -302,31 +418,59 @@ def add_agenda_slide(prs, blank, doc, ctx: DeckContext):
     name_h = card_h - inset - name_top
     if name_h <= 0.05:
         raise ValueError(
-            f"목차 카드가 너무 낮아 섹션 이름을 넣을 수 없습니다: 섹션 {len(secs)}개")
+            f"목차 카드가 너무 낮아 섹션 이름을 넣을 수 없습니다: 섹션 {len(secs)}개"
+        )
     # 이름은 카드마다 자기 상자로 맞춘 뒤 모든 카드에 같은 최솟값으로 통일한다.
     inner_w = card_w - 2 * inset - 2 * TEXT_INSET_IN
-    size = unified_min(fit_font_size([split_section_title(s.title)[1]], inner_w,
-                                     name_h, 18, 14) for s in secs)
+    size = unified_min(
+        fit_font_size([split_section_title(s.title)[1]], inner_w, name_h, 18, 14)
+        for s in secs
+    )
     for i, sec in enumerate(secs):
         r, c = divmod(i, cols)
         x = MARGIN_L_IN + c * (card_w + CARD_GAP_IN)
         y = CONTENT_TOP_IN + r * (card_h + CARD_GAP_IN)
-        add_round_rect(slide, Inches(x), Inches(y), Inches(card_w), Inches(card_h),
-                       theme.card, line=theme.card_line)
+        add_round_rect(
+            slide,
+            Inches(x),
+            Inches(y),
+            Inches(card_w),
+            Inches(card_h),
+            theme.card,
+            line=theme.card_line,
+        )
         num, name = split_section_title(sec.title)
         icon = sec.visual.get("icon")
         if icon:
-            add_icon_circle(slide, ctx.assets, theme, icon, Inches(x + inset),
-                            Inches(y + inset), Inches(icon_d), theme.secondary)
-        nbox, ntf = add_textbox(slide, Inches(x + inset), Inches(y + inset + icon_d + 0.12),
-                                Inches(card_w - 2 * inset), Inches(num_h))
+            add_icon_circle(
+                slide,
+                ctx.assets,
+                theme,
+                icon,
+                Inches(x + inset),
+                Inches(y + inset),
+                Inches(icon_d),
+                theme.secondary,
+            )
+        nbox, ntf = add_textbox(
+            slide,
+            Inches(x + inset),
+            Inches(y + inset + icon_d + 0.12),
+            Inches(card_w - 2 * inset),
+            Inches(num_h),
+        )
         nbox.name = "card-head"
         ntf.word_wrap = False
         run = ntf.paragraphs[0].add_run()
         run.text = num
         set_font(run, theme.font, 24, bold=True, color=theme.emphasis_deep)
-        nbox2, ntf2 = add_textbox(slide, Inches(x + inset), Inches(y + name_top),
-                                  Inches(card_w - 2 * inset), Inches(name_h))
+        nbox2, ntf2 = add_textbox(
+            slide,
+            Inches(x + inset),
+            Inches(y + name_top),
+            Inches(card_w - 2 * inset),
+            Inches(name_h),
+        )
         nbox2.name = "card-body"
         add_runs(ntf2.paragraphs[0], name, theme, size, theme.primary, bold=True)
     add_footer(prs, slide, ctx)
@@ -337,11 +481,21 @@ def add_divider_slide(prs, blank, section, ctx: DeckContext):
     slide = new_slide(prs, blank, theme.primary)
     icon = section.visual.get("icon")
     if icon:
-        add_icon_circle(slide, ctx.assets, theme, icon, Inches(1.2),
-                        Inches((SLIDE_H_IN - 1.8) / 2), Inches(1.8), theme.secondary)
+        add_icon_circle(
+            slide,
+            ctx.assets,
+            theme,
+            icon,
+            Inches(1.2),
+            Inches((SLIDE_H_IN - 1.8) / 2),
+            Inches(1.8),
+            theme.secondary,
+        )
     num, name = split_section_title(section.title)
     if num:
-        nbox, ntf = add_textbox(slide, Inches(3.5), Inches(2.05), Inches(8.8), Inches(1.1))
+        nbox, ntf = add_textbox(
+            slide, Inches(3.5), Inches(2.05), Inches(8.8), Inches(1.1)
+        )
         nbox.name = "title"
         ntf.word_wrap = False
         run = ntf.paragraphs[0].add_run()

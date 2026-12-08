@@ -4,6 +4,7 @@ Every edit is validated against the original deck first (locators are dump-time)
 Execution runs in three phases: slide_dup, then text/row/notes edits, then slide_delete,
 so duplicates copy the sample content and deletions never shift other edits.
 """
+
 from __future__ import annotations
 
 import copy
@@ -11,8 +12,22 @@ import re
 from dataclasses import dataclass
 
 from _pp_locate import LocError, Resolver, Target
-from _pp_slides import delete_slide, duplicate_slide, renumber_slide_parts, set_notes, sld_id_of
-from _pp_xml import NS as _NS, body_text, para_text, paragraphs, row_cells, set_body_text, set_para_text
+from _pp_slides import (
+    delete_slide,
+    duplicate_slide,
+    renumber_slide_parts,
+    set_notes,
+    sld_id_of,
+)
+from _pp_xml import (
+    NS as _NS,
+    body_text,
+    para_text,
+    paragraphs,
+    row_cells,
+    set_body_text,
+    set_para_text,
+)
 
 OPS = {
     "replace": ("at", "text"),
@@ -75,7 +90,9 @@ def _text_target(ref: Ref, kinds: tuple) -> Target:
     if not t.editable:
         raise EditError(f"{ref.loc} is editable: false ({t.shape_kind})")
     if t.kind not in kinds:
-        raise EditError(f"{ref.loc} is a {t.kind} target, expected {' or '.join(kinds)}")
+        raise EditError(
+            f"{ref.loc} is a {t.kind} target, expected {' or '.join(kinds)}"
+        )
     return t
 
 
@@ -85,8 +102,10 @@ class Planner:
     def __init__(self, prs, styles_allowed):
         self.prs = prs
         slides = list(prs.slides)
-        self.check = Resolver(slides)  # new:K -> the `like` slide, for structural checks
-        self.live = Resolver(slides)   # new:K -> the real duplicate, after phase 0
+        self.check = Resolver(
+            slides
+        )  # new:K -> the `like` slide, for structural checks
+        self.live = Resolver(slides)  # new:K -> the real duplicate, after phase 0
         self.allowed = list(styles_allowed or [])
         self.dup_seq = 0
         self.refs: list[Ref] = []
@@ -94,10 +113,14 @@ class Planner:
         self.warnings: list[str] = []
         self.counts: dict = {}
         self.gone: set = set()
-        self.slides_gone: set = set()     # slide keys ("sl"|"new", N) queued for slide_delete
-        self.slides_touched: set = set()  # slide keys that text/row/notes edits point into
+        self.slides_gone: set = (
+            set()
+        )  # slide keys ("sl"|"new", N) queued for slide_delete
+        self.slides_touched: set = (
+            set()
+        )  # slide keys that text/row/notes edits point into
         self.tails: dict = {}
-        self.slide_tails: dict = {}       # p:sldId -> last p:sldId inserted after it
+        self.slide_tails: dict = {}  # p:sldId -> last p:sldId inserted after it
 
     # --- validation ------------------------------------------------------------
 
@@ -114,8 +137,14 @@ class Planner:
         if op == "slide_dup":
             self.dup_seq += 1
         job = getattr(self, f"_v_{op}")(edit)
-        self.jobs.append((2 if op == "slide_delete" else 0 if op == "slide_dup" else 1,
-                          job, op, edit_at(edit)))
+        self.jobs.append(
+            (
+                2 if op == "slide_delete" else 0 if op == "slide_dup" else 1,
+                job,
+                op,
+                edit_at(edit),
+            )
+        )
 
     def _ref(self, loc, guard=True) -> Ref:
         """Resolve loc. guard=False is for slide_dup/slide_delete, which may name a slide
@@ -141,8 +170,12 @@ class Planner:
         ref = self._ref(edit["at"])
         t = _text_target(ref, ("frame", "para"))
         orig = body_text(t.el) if t.kind == "frame" else para_text(t.el)
-        if orig and len(text) > OVERFLOW_RATIO * len(orig):  # 빈 칸(양식)은 비교할 길이가 없음
-            self.warnings.append(f"overflow? {ref.loc}: {len(text)} chars vs {len(orig)}")
+        if orig and len(text) > OVERFLOW_RATIO * len(
+            orig
+        ):  # 빈 칸(양식)은 비교할 길이가 없음
+            self.warnings.append(
+                f"overflow? {ref.loc}: {len(text)} chars vs {len(orig)}"
+            )
         if t.kind == "frame":
             return lambda: set_body_text(ref.target.el, text)
         return lambda: set_para_text(ref.target.el, text)
@@ -178,8 +211,12 @@ class Planner:
         return lambda: _detach(ref.target.el)
 
     def _slide_ref(self, loc, allow_new=True, guard=True) -> Ref:
-        if not isinstance(loc, str) or not (_SLIDE_RE.match(loc) if allow_new else _SL_RE.match(loc)):
-            raise EditError(f"{loc!r} must be {'sl:N or new:K' if allow_new else 'sl:N'}")
+        if not isinstance(loc, str) or not (
+            _SLIDE_RE.match(loc) if allow_new else _SL_RE.match(loc)
+        ):
+            raise EditError(
+                f"{loc!r} must be {'sl:N or new:K' if allow_new else 'sl:N'}"
+            )
         return self._ref(loc, guard)
 
     def _v_slide_dup(self, edit):
@@ -188,16 +225,24 @@ class Planner:
         after = self._slide_ref(edit["after"], guard=False)
         layout = like.target.el.slide_layout.name
         if self.allowed and layout not in self.allowed:
-            raise EditError(f"layout {layout!r} of {like.loc} is not in design.styles_allowed")
+            raise EditError(
+                f"layout {layout!r} of {like.loc} is not in design.styles_allowed"
+            )
         self.check.new_slides[seq] = like.target.el
         after_id = None if after.deferred else sld_id_of(self.prs, after.target.el)
 
         def run():
-            anchor = after_id if after_id is not None else sld_id_of(self.prs, self.live.slide(
-                "new", int(after.loc.split(":")[1])))
+            anchor = (
+                after_id
+                if after_id is not None
+                else sld_id_of(
+                    self.prs, self.live.slide("new", int(after.loc.split(":")[1]))
+                )
+            )
             new = duplicate_slide(self.prs, like.target.el, self._slide_tail(anchor))
             self.slide_tails[anchor] = sld_id_of(self.prs, new)
             self.live.new_slides[seq] = new
+
         return run
 
     def _slide_tail(self, sld_id):
@@ -213,7 +258,9 @@ class Planner:
         if key in self.slides_gone:
             raise EditError(f"{ref.loc} is already deleted by an earlier edit")
         if key in self.slides_touched:
-            raise EditError(f"{ref.loc} has other edits; deleting it would discard them")
+            raise EditError(
+                f"{ref.loc} has other edits; deleting it would discard them"
+            )
         if len(self.check.slides) + self.dup_seq - len(self.slides_gone) <= 1:
             raise EditError(f"{ref.loc} is the only slide left in the deck")
         self.slides_gone.add(key)
@@ -242,14 +289,19 @@ class Planner:
     def _v_row_add(self, edit):
         ref = self._table(edit)
         key = (ref.target.slide_key, ref.target.el)
-        like_row, after = self._row(ref, edit, "like_row", key), self._row(ref, edit, "after", key)
+        like_row, after = (
+            self._row(ref, edit, "like_row", key),
+            self._row(ref, edit, "after", key),
+        )
         cells = edit["cells"]
         if not isinstance(cells, list):
             raise EditError("cells must be a list")
         texts = [_text({"cell": c}, "cell") for c in cells]
         width = len(row_cells(ref.target.rows[like_row - 1]))
         if len(texts) != width:
-            raise EditError(f"cells has {len(texts)} values, row {like_row} has {width} cells")
+            raise EditError(
+                f"cells has {len(texts)} values, row {like_row} has {width} cells"
+            )
         self.counts[key] = self._count(key, len(ref.target.rows)) + 1
         return lambda: self._add_row(ref.target.rows, like_row, after, texts)
 

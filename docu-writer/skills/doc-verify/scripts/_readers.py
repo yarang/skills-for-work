@@ -3,6 +3,7 @@
 모델: Doc.blocks는 본문 순서의 최상위 문단(Para)과 최상위 표(Table)입니다.
 표 번호 `t:N`은 설계서 §5 「표 번호」, 문단 번호 `p:N`은 「문단 번호」 규칙을 따릅니다.
 """
+
 import re
 import zipfile
 from dataclasses import dataclass, field
@@ -16,8 +17,8 @@ FORMATS = {".docx": "docx", ".pptx": "pptx", ".md": "md", ".hwpx": "hwpx"}
 # 압축 폭탄 방지: 선언된 압축 해제 크기를 먼저 봅니다. zipfile은 항목을 읽을 때
 # 선언 크기를 넘겨 풀지 않으므로(ZipExtFile), 선언 크기 검사로 상한이 지켜집니다.
 ZIP_MAX_ENTRIES = 20_000
-ZIP_MAX_TOTAL = 1 << 30          # 압축을 푼 전체 크기 1 GiB
-ZIP_MAX_RATIO = 200              # 10 MiB를 넘는 항목의 압축률 상한
+ZIP_MAX_TOTAL = 1 << 30  # 압축을 푼 전체 크기 1 GiB
+ZIP_MAX_RATIO = 200  # 10 MiB를 넘는 항목의 압축률 상한
 
 
 def zip_problem(path) -> str | None:
@@ -26,14 +27,16 @@ def zip_problem(path) -> str | None:
         with zipfile.ZipFile(path) as zf:
             infos = zf.infolist()
     except (zipfile.BadZipFile, OSError):
-        return None              # 열 수 없는 파일은 형식별 로더가 원래 오류로 보고합니다
+        return None  # 열 수 없는 파일은 형식별 로더가 원래 오류로 보고합니다
     if len(infos) > ZIP_MAX_ENTRIES:
         return f"zip 항목이 너무 많습니다 ({len(infos)}개 > {ZIP_MAX_ENTRIES})"
     total = sum(i.file_size for i in infos)
     if total > ZIP_MAX_TOTAL:
         return f"압축을 푼 크기가 너무 큽니다 ({total} 바이트 > {ZIP_MAX_TOTAL})"
     for i in infos:
-        if i.file_size > 10 << 20 and i.file_size > ZIP_MAX_RATIO * max(i.compress_size, 1):
+        if i.file_size > 10 << 20 and i.file_size > ZIP_MAX_RATIO * max(
+            i.compress_size, 1
+        ):
             return f"압축률이 비정상입니다: {i.filename}"
     return None
 
@@ -46,9 +49,9 @@ def nows(text: str) -> str:
 @dataclass
 class Run:
     text: str
-    fonts: tuple = ()          # run에 직접 적힌 서체 이름
-    pt: float | None = None    # run에 직접 적힌 크기
-    color: str | None = None   # run에 직접 적힌 색 (#RRGGBB)
+    fonts: tuple = ()  # run에 직접 적힌 서체 이름
+    pt: float | None = None  # run에 직접 적힌 크기
+    color: str | None = None  # run에 직접 적힌 색 (#RRGGBB)
     eff: tuple = (None, None, None)  # 물려받은 값까지 푼 (서체, 크기, 굵기) — R4
 
 
@@ -58,7 +61,7 @@ class Para:
     loc: str | None = None
     style: str | None = None
     level: tuple = ()
-    heading: str | None = None   # "title" | "h1" … | None
+    heading: str | None = None  # "title" | "h1" … | None
     runs: list = field(default_factory=list)
     slide: int | None = None
 
@@ -66,24 +69,26 @@ class Para:
 @dataclass
 class Table:
     at: str
-    rows: list                   # 행마다 칸 글 (칸 바로 아래 문단만, 앞뒤 공백 제거)
-    texts: list = field(default_factory=list)   # 표 안 모든 문단 글 (안쪽 표 포함)
-    paras: list = field(default_factory=list)   # 표 안 문단 (스타일·run 서식)
+    rows: list  # 행마다 칸 글 (칸 바로 아래 문단만, 앞뒤 공백 제거)
+    texts: list = field(default_factory=list)  # 표 안 모든 문단 글 (안쪽 표 포함)
+    paras: list = field(default_factory=list)  # 표 안 문단 (스타일·run 서식)
     header: tuple | None = None  # 머리행 서식 (굵기 집합, 바탕색 집합)
     slide: int | None = None
-    alias: str | None = None     # PPTX `sl:N/sh:K`
+    alias: str | None = None  # PPTX `sl:N/sh:K`
 
 
 @dataclass
 class Doc:
     fmt: str
     blocks: list
-    extra: list = field(default_factory=list)   # 블록 밖 글 (글상자 등) — 잔존 찾기용
+    extra: list = field(default_factory=list)  # 블록 밖 글 (글상자 등) — 잔존 찾기용
     styles: list = field(default_factory=list)  # [(스타일·레이아웃 이름, locator)]
-    ids: tuple | None = None                    # HWPX (글자 모양 id 집합, 문단 모양 id 집합)
+    ids: tuple | None = None  # HWPX (글자 모양 id 집합, 문단 모양 id 집합)
     slides: int | None = None
-    anchors: list | None = None                 # h:"…" anchor 대상 [(공백 뺀 글, 블록 번호[, 원래 글])]. None = 최상위 문단
-    slide_ids: tuple = ()                       # PPTX 슬라이드 순서대로 p:sldId/@id — sl:N anchor를 정체성으로 찾음
+    anchors: list | None = (
+        None  # h:"…" anchor 대상 [(공백 뺀 글, 블록 번호[, 원래 글])]. None = 최상위 문단
+    )
+    slide_ids: tuple = ()  # PPTX 슬라이드 순서대로 p:sldId/@id — sl:N anchor를 정체성으로 찾음
 
     @property
     def tables(self) -> list:
@@ -113,7 +118,9 @@ def read_doc(path: Path) -> Doc:
     problem = zip_problem(path) if fmt in ("docx", "pptx", "hwpx") else None
     if problem:
         raise PackageRejected(f"{path.name}: {problem}")
-    reader = {"docx": read_docx, "pptx": read_pptx, "md": read_md, "hwpx": read_hwpx}[fmt]
+    reader = {"docx": read_docx, "pptx": read_pptx, "md": read_md, "hwpx": read_hwpx}[
+        fmt
+    ]
     return reader(path)
 
 
@@ -168,8 +175,10 @@ def first_last(table: Table) -> tuple[str, str]:
 
 # --- DOCX ------------------------------------------------------------------------
 
+
 def _qn(tag: str) -> str:
     from docx.oxml.ns import qn
+
     return qn(tag)
 
 
@@ -188,7 +197,11 @@ def _rpr_vals(rpr) -> tuple:
     if rf is not None:
         font = rf.get(_qn("w:eastAsia")) or rf.get(_qn("w:ascii"))
     sz = rpr.find(_qn("w:sz"))
-    pt = int(sz.get(_qn("w:val"))) / 2 if sz is not None and sz.get(_qn("w:val")) else None
+    pt = (
+        int(sz.get(_qn("w:val"))) / 2
+        if sz is not None and sz.get(_qn("w:val"))
+        else None
+    )
     return font, pt, _on(rpr.find(_qn("w:b")))
 
 
@@ -268,7 +281,10 @@ def _docx_table(table, at: str, defaults) -> Table:
     from docx.text.paragraph import Paragraph
 
     rows = [[c.text.strip() for c in row.cells] for row in table.rows]
-    paras = [_docx_para(Paragraph(p, table._parent), at, defaults) for p in table._tbl.iter(_qn("w:p"))]
+    paras = [
+        _docx_para(Paragraph(p, table._parent), at, defaults)
+        for p in table._tbl.iter(_qn("w:p"))
+    ]
     header = _docx_header(table, defaults) if rows else None
     return Table(at, rows, [p.text for p in paras], paras, header)
 
@@ -279,7 +295,9 @@ def read_docx(path: Path) -> Doc:
     from docx.text.paragraph import Paragraph
 
     doc = Document(str(path))
-    defaults = doc.styles.element.find(f"{_qn('w:docDefaults')}/{_qn('w:rPrDefault')}/{_qn('w:rPr')}")
+    defaults = doc.styles.element.find(
+        f"{_qn('w:docDefaults')}/{_qn('w:rPrDefault')}/{_qn('w:rPr')}"
+    )
     blocks, pn, tn = [], 0, 0
     for item in doc.iter_inner_content():
         if isinstance(item, DocxTable):
@@ -289,14 +307,18 @@ def read_docx(path: Path) -> Doc:
             pn += 1
             blocks.append(_docx_para(item, f"p:{pn}", defaults))
     body = doc.element.body
-    extra = [Paragraph(p, doc._body).text for box in body.iter(_qn("w:txbxContent"))
-             for p in box.iter(_qn("w:p"))]
+    extra = [
+        Paragraph(p, doc._body).text
+        for box in body.iter(_qn("w:txbxContent"))
+        for p in box.iter(_qn("w:p"))
+    ]
     out = Doc("docx", blocks, extra)
     out.styles = [(p.style, p.loc) for p in all_paras(out) if p.style]
     return out
 
 
 # --- PPTX ------------------------------------------------------------------------
+
 
 def _walk_shapes(shapes):
     from pptx.enum.shapes import MSO_SHAPE_TYPE
@@ -374,7 +396,9 @@ def _pptx_paras(shape, sn: int, theme: dict) -> list:
     for k, p in enumerate(shape.text_frame.paragraphs, 1):
         runs = [_pptx_run(r, theme) for r in p.runs]
         # p.text는 a:fld(슬라이드 번호·날짜 필드) 글도 담습니다.
-        out.append(Para(p.text, f"{base}/p:{k}", None, ("lvl", p.level), heading, runs, sn))
+        out.append(
+            Para(p.text, f"{base}/p:{k}", None, ("lvl", p.level), heading, runs, sn)
+        )
     return out
 
 
@@ -401,7 +425,15 @@ def _pptx_table(shape, sn: int, at: str, theme: dict) -> Table:
                 runs = [_pptx_run(r, theme) for r in p.runs]
                 paras.append(Para(p.text, at, None, ("lvl", p.level), None, runs, sn))
     header = _pptx_header(table) if rows else None
-    return Table(at, rows, [p.text for p in paras], paras, header, sn, f"sl:{sn}/sh:{shape.shape_id}")
+    return Table(
+        at,
+        rows,
+        [p.text for p in paras],
+        paras,
+        header,
+        sn,
+        f"sl:{sn}/sh:{shape.shape_id}",
+    )
 
 
 def read_pptx(path: Path) -> Doc:
@@ -421,10 +453,24 @@ def read_pptx(path: Path) -> Doc:
                 if title is not None and shape.shape_id == title.shape_id:
                     # h:"…" anchor는 슬라이드 제목 글입니다 (_pe_pptx.heading_texts와 같은 대상).
                     # 원래 글은 신규 모드 장 번호 빼기용 — 여러 문단 제목은 첫 블록 글과 다릅니다.
-                    anchors.append((nows(title.text_frame.text), len(blocks), title.text_frame.text))
+                    anchors.append(
+                        (
+                            nows(title.text_frame.text),
+                            len(blocks),
+                            title.text_frame.text,
+                        )
+                    )
                 blocks.extend(_pptx_paras(shape, sn, theme))
-    return Doc("pptx", blocks, [], styles, None, len(prs.slides), anchors,
-               tuple(s.slide_id for s in prs.slides))
+    return Doc(
+        "pptx",
+        blocks,
+        [],
+        styles,
+        None,
+        len(prs.slides),
+        anchors,
+        tuple(s.slide_id for s in prs.slides),
+    )
 
 
 # --- MD --------------------------------------------------------------------------
@@ -462,10 +508,17 @@ def _md_table(lines: list, i: int) -> int:
     """i에서 파이프 표가 시작하면 표 끝(다음 줄 번호)을, 아니면 i를 돌려줍니다."""
     if i + 1 >= len(lines) or "|" not in lines[i] or not MD_DELIM.match(lines[i + 1]):
         return i
-    if "|" not in lines[i + 1] or len(_md_cells(lines[i + 1])) != len(_md_cells(lines[i])):
+    if "|" not in lines[i + 1] or len(_md_cells(lines[i + 1])) != len(
+        _md_cells(lines[i])
+    ):
         return i
     j = i + 2
-    while j < len(lines) and "|" in lines[j] and lines[j].strip() and not FENCE.match(lines[j]):
+    while (
+        j < len(lines)
+        and "|" in lines[j]
+        and lines[j].strip()
+        and not FENCE.match(lines[j])
+    ):
         j += 1
     return j
 
@@ -492,18 +545,23 @@ def read_md(path: Path) -> Doc:
             extra.append(line)
         elif (end := _md_table(lines, i)) > i:
             tn += 1
-            rows = [_md_cells(lines[i])] + [_md_cells(x) for x in lines[i + 2:end]]
+            rows = [_md_cells(lines[i])] + [_md_cells(x) for x in lines[i + 2 : end]]
             blocks.append(Table(f"t:{tn}", rows, [c for r in rows for c in r]))
             i = end
             continue
         elif line.strip():
             blocks.append(_md_para(line))
         i += 1
-    anchors = [(nows(b.text), k) for k, b in enumerate(blocks) if isinstance(b, Para) and b.heading]
+    anchors = [
+        (nows(b.text), k)
+        for k, b in enumerate(blocks)
+        if isinstance(b, Para) and b.heading
+    ]
     return Doc("md", blocks, extra, anchors=anchors)
 
 
 # --- HWPX ------------------------------------------------------------------------
+
 
 def _nearest(el, tag: str):
     el = el.getparent()
@@ -520,7 +578,9 @@ def _in_header_footer(el) -> bool:
 
 
 def _hwpx_ptext(p) -> str:
-    return "".join("".join(t.itertext()) for t in p.iter(f"{HP}t") if _nearest(t, f"{HP}p") is p)
+    return "".join(
+        "".join(t.itertext()) for t in p.iter(f"{HP}t") if _nearest(t, f"{HP}p") is p
+    )
 
 
 def _hwpx_header_maps(zf: zipfile.ZipFile) -> tuple[dict, dict]:
@@ -535,11 +595,21 @@ def _hwpx_header_maps(zf: zipfile.ZipFile) -> tuple[dict, dict]:
     for el in root.iter():
         name = etree.QName(el).localname if isinstance(el.tag, str) else ""
         if name == "charPr":
-            bold[el.get("id")] = any(etree.QName(c).localname == "bold" for c in el if isinstance(c.tag, str))
+            bold[el.get("id")] = any(
+                etree.QName(c).localname == "bold" for c in el if isinstance(c.tag, str)
+            )
         elif name == "borderFill":
-            brush = next((c for c in el.iter() if isinstance(c.tag, str)
-                          and etree.QName(c).localname == "winBrush"), None)
-            fill[el.get("id")] = (brush.get("faceColor") if brush is not None else "none") or "none"
+            brush = next(
+                (
+                    c
+                    for c in el.iter()
+                    if isinstance(c.tag, str) and etree.QName(c).localname == "winBrush"
+                ),
+                None,
+            )
+            fill[el.get("id")] = (
+                brush.get("faceColor") if brush is not None else "none"
+            ) or "none"
     return bold, fill
 
 
@@ -548,11 +618,18 @@ def _hwpx_table(tbl, at: str, maps: tuple) -> Table:
     for tr in tbl.findall(f"{HP}tr"):
         row = []
         for tc in tr.findall(f"{HP}tc"):
-            texts = [_hwpx_ptext(p) for p in tc.iter(f"{HP}p") if _nearest(p, f"{HP}tbl") is tbl]
+            texts = [
+                _hwpx_ptext(p)
+                for p in tc.iter(f"{HP}p")
+                if _nearest(p, f"{HP}tbl") is tbl
+            ]
             row.append("\n".join(texts).strip())
         rows.append(row)
     texts = [_hwpx_ptext(p) for p in tbl.iter(f"{HP}p")]
-    paras = [Para(t, at, None, ("para", p.get("paraPrIDRef"))) for t, p in zip(texts, tbl.iter(f"{HP}p"))]
+    paras = [
+        Para(t, at, None, ("para", p.get("paraPrIDRef")))
+        for t, p in zip(texts, tbl.iter(f"{HP}p"))
+    ]
     return Table(at, rows, texts, paras, _hwpx_header(tbl, maps) if rows else None)
 
 
@@ -586,7 +663,9 @@ def read_hwpx(path: Path) -> Doc:
             extra.extend(_hwpx_ptext(p) for p in root.iter(f"{HP}p"))
             for p in root.iterchildren(f"{HP}p"):
                 tn = _hwpx_top_para(p, blocks, anchors, tn, maps)
-    return Doc("hwpx", blocks, extra, [], (chars - {None}, paras - {None}), None, anchors)
+    return Doc(
+        "hwpx", blocks, extra, [], (chars - {None}, paras - {None}), None, anchors
+    )
 
 
 def _hwpx_top_para(p, blocks: list, anchors: list, tn: int, maps: tuple) -> int:
@@ -607,7 +686,11 @@ def _hwpx_top_para(p, blocks: list, anchors: list, tn: int, maps: tuple) -> int:
     for q in p.iter(f"{HP}p"):
         if _in_header_footer(q):
             continue
-        top = next((a for a in reversed(list(q.iterancestors(tbl_tag))) if a in owner), None)
-        text = _hwpx_ptext(q)  # 표 안 문단은 블록이 Table이라 원래 글을 따로 적어 둡니다
+        top = next(
+            (a for a in reversed(list(q.iterancestors(tbl_tag))) if a in owner), None
+        )
+        text = _hwpx_ptext(
+            q
+        )  # 표 안 문단은 블록이 Table이라 원래 글을 따로 적어 둡니다
         anchors.append((nows(text), owner[top] if top is not None else para_idx, text))
     return tn

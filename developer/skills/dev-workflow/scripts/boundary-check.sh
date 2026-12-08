@@ -96,12 +96,14 @@ under() {
 }
 
 # in_list <경로> <배열 이름>
+# 배열 이름은 이 스크립트가 부르는 상수(PROTECT, ALLOW)뿐이므로 eval에 넣어도 안전합니다.
+# bash 3.2에는 nameref(declare -n)가 없어 이름으로 배열을 읽습니다.
 in_list() {
   local path="$1" name="$2" n i item
-  eval "n=\${#$name[@]}"
+  eval "n=\${#${name}[@]}"
   i=0
   while [ "$i" -lt "$n" ]; do
-    eval "item=\${$name[$i]}"
+    eval "item=\${${name}[${i}]}"
     under "$path" "$item" && return 0
     i=$((i + 1))
   done
@@ -288,7 +290,7 @@ cmd_check() {
     { echo "git 상태를 읽지 못했습니다" >&2; exit 2; }
 
   local path before after status reason violations=0 reports=0 changes=0 artifacts=0
-  local lines="" line
+  local lines=""
 
   # 커밋하거나 브랜치를 바꾼 것도 위반입니다. 커밋하면 git diff에서 변경이 사라지기 때문입니다.
   local head ref_after

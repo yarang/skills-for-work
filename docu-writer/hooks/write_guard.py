@@ -6,21 +6,35 @@
 읽을 수 없는 입력과 예상하지 못한 오류는 종료 코드 2(차단)로 끝낸다. 종료 코드 1은
 Claude Code가 막지 않는 오류로 다루므로, 가드는 어떤 경우에도 1로 끝나면 안 된다.
 """
+
 import json
 import os
 import sys
 
 AGENT_PREFIX = "docu-writer:"
-FILE_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path",
-              "NotebookEdit": "notebook_path"}
+FILE_TOOLS = {
+    "Write": "file_path",
+    "Edit": "file_path",
+    "MultiEdit": "file_path",
+    "NotebookEdit": "notebook_path",
+}
 KORDOC_TOOLS = (
-    "patch_document", "fill_form", "generate_document",
-    "convert_to_hwpx", "extract_profile", "render_document",
+    "patch_document",
+    "fill_form",
+    "generate_document",
+    "convert_to_hwpx",
+    "extract_profile",
+    "render_document",
 )
 # route.json·materials.sha256은 2단계 ①에서 메인 대화가 씁니다. materials.sha256이 바뀌면
 # ⑥의 참고 자료·테마 대조가 무력화되므로 서브에이전트는 아무도 쓰지 못합니다.
-CONTRACT_NAMES = ("protected-paths", "approved.sha256", "session.yaml",
-                  "route.json", "materials.sha256")
+CONTRACT_NAMES = (
+    "protected-paths",
+    "approved.sha256",
+    "session.yaml",
+    "route.json",
+    "materials.sha256",
+)
 APPROVED_NAMES = ("profile.yaml", "evidence.yaml")
 # kordoc은 숨김 경로에 쓰지 않으므로 kordoc 출력은 cwd의 보이는 이 폴더에 냈다가 옮긴다.
 STAGING_NAME = "docu-writer-out"
@@ -108,7 +122,10 @@ def decide(role, target, workspace, protected, cwd):
     if role == "reviewer":
         return False, "reviewer는 어떤 파일도 쓸 수 없습니다"
     if protected is None:
-        return False, ".docu-writer/protected-paths가 없거나 읽을 수 없어 모든 쓰기를 막습니다"
+        return (
+            False,
+            ".docu-writer/protected-paths가 없거나 읽을 수 없어 모든 쓰기를 막습니다",
+        )
     real, mine = canonical(target, cwd), forms(target, cwd)
     if hits(mine, protected):
         return False, "견본(protected-paths)은 읽기 전용입니다"
@@ -116,29 +133,49 @@ def decide(role, target, workspace, protected, cwd):
     if role in ANALYST_LIKE:
         # 근거표는 researcher만 씁니다 — 분석·기획 역할이 사실을 끼워 넣지 못하게 막습니다.
         others = contract | workspace_files(workspace, ("evidence.yaml",), cwd)
-        if (is_inside(real, workspace) or in_staging(real, cwd)) and not hits(mine, others):
+        if (is_inside(real, workspace) or in_staging(real, cwd)) and not hits(
+            mine, others
+        ):
             return True, ""
-        return False, (f"{role}는 .docu-writer/ 안(계약 파일·evidence.yaml 제외)과 "
-                       f"{STAGING_NAME}/ 안에만 쓸 수 있습니다")
+        return False, (
+            f"{role}는 .docu-writer/ 안(계약 파일·evidence.yaml 제외)과 "
+            f"{STAGING_NAME}/ 안에만 쓸 수 있습니다"
+        )
     if role == "researcher":
         others = contract | workspace_files(workspace, ("profile.yaml",), cwd)
-        if same_file(real, os.path.join(workspace, "evidence.yaml")) and not os.path.islink(lexical(target, cwd)) \
-                and not hits(mine, others):
+        if (
+            same_file(real, os.path.join(workspace, "evidence.yaml"))
+            and not os.path.islink(lexical(target, cwd))
+            and not hits(mine, others)
+        ):
             return True, ""
-        return False, "researcher는 .docu-writer/evidence.yaml(링크 아님)에만 쓸 수 있습니다"
+        return (
+            False,
+            "researcher는 .docu-writer/evidence.yaml(링크 아님)에만 쓸 수 있습니다",
+        )
     if role == "writer":
         if hits(mine, contract | workspace_files(workspace, APPROVED_NAMES, cwd)):
-            return False, "writer는 계약 파일과 profile.yaml·evidence.yaml을 쓸 수 없습니다"
+            return (
+                False,
+                "writer는 계약 파일과 profile.yaml·evidence.yaml을 쓸 수 없습니다",
+            )
         return True, ""
     return False, "알 수 없는 docu-writer 역할입니다"
 
 
 def deny(reason):
-    print(json.dumps({"hookSpecificOutput": {
-        "hookEventName": "PreToolUse",
-        "permissionDecision": "deny",
-        "permissionDecisionReason": reason,
-    }}, ensure_ascii=False))
+    print(
+        json.dumps(
+            {
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "deny",
+                    "permissionDecisionReason": reason,
+                }
+            },
+            ensure_ascii=False,
+        )
+    )
 
 
 def load_event():
@@ -162,7 +199,7 @@ def main():
     key = target_key(tool) if isinstance(tool, str) else None
     if key is None:
         return
-    role = agent[len(AGENT_PREFIX):]
+    role = agent[len(AGENT_PREFIX) :]
     tool_input = event.get("tool_input")
     raw = tool_input.get(key) if isinstance(tool_input, dict) else None
     if not isinstance(raw, str) or not raw.strip():
@@ -181,5 +218,7 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:  # noqa: BLE001 - 가드 오류는 열림이 아니라 차단으로
-        sys.stderr.write(f"write_guard: 예상하지 못한 오류로 막습니다: {type(exc).__name__}: {exc}\n")
+        sys.stderr.write(
+            f"write_guard: 예상하지 못한 오류로 막습니다: {type(exc).__name__}: {exc}\n"
+        )
         sys.exit(2)

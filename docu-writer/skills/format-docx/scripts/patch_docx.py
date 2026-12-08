@@ -11,6 +11,7 @@ locator는 dump 시점 기준이며, 적용 전에 모두 요소 참조로 풀�
                가로 병합 칸은 차지한 열 어디로든 찾고, 세로 병합의 이어짐 칸은 거부합니다.
 종료 코드: 0 성공, 1 적용하지 못한 편집이 있음(파일 안 씀), 2 사용법·환경 오류.
 """
+
 import argparse
 import copy
 import json
@@ -50,6 +51,7 @@ class EditError(Exception):
 
 
 # --- 문서 구조 읽기 ----------------------------------------------------------------
+
 
 def para_text(p):
     return "".join(t.text or "" for t in p.iter(W_T))
@@ -124,6 +126,7 @@ def body_index(doc):
 
 # --- dump ---------------------------------------------------------------------------
 
+
 def block(at, style, text, kind):
     out = {"at": at, "style": style, "text": text}
     if kind:
@@ -139,7 +142,9 @@ def dump_table(doc, n, tbl):
                 continue
             paras = cell_paras(tc)
             style = style_name(doc, paras[0]) if paras else ""
-            blocks.append(block(f"t:{n}/r:{r}/c:{c}", style, cell_text(tc), cell_kind(tc)))
+            blocks.append(
+                block(f"t:{n}/r:{r}/c:{c}", style, cell_text(tc), cell_kind(tc))
+            )
     return blocks
 
 
@@ -148,7 +153,9 @@ def dump_blocks(doc):
     for el in doc.element.body.iterchildren():
         if el.tag == W_P:
             p_no += 1
-            blocks.append(block(f"p:{p_no}", style_name(doc, el), para_text(el), para_kind(el)))
+            blocks.append(
+                block(f"p:{p_no}", style_name(doc, el), para_text(el), para_kind(el))
+            )
         elif el.tag == W_TBL:
             t_no += 1
             blocks.extend(dump_table(doc, t_no, el))
@@ -156,6 +163,7 @@ def dump_blocks(doc):
 
 
 # --- 글 바꾸기 ----------------------------------------------------------------------
+
 
 def new_run(p):
     run = OxmlElement("w:r")
@@ -212,6 +220,7 @@ def strip_bookmarks(el):
 
 # --- locator 풀이 -------------------------------------------------------------------
 
+
 class Ctx:
     def __init__(self, doc, allowed):
         self.doc = doc
@@ -220,7 +229,7 @@ class Ctx:
         self.warnings = []
         self.chain = {}
         self.row_deletes = {}
-        self.gone = set()            # 지우기로 계획된 문단·행 — 겹친 지우기를 거부
+        self.gone = set()  # 지우기로 계획된 문단·행 — 겹친 지우기를 거부
 
     def para(self, loc):
         m = RE_P.match(loc) if isinstance(loc, str) else None
@@ -243,12 +252,20 @@ class Ctx:
         if not 1 <= int(m[2]) <= len(rows):
             raise EditError(f"locator를 찾을 수 없음: {loc!r}")
         col = int(m[3])
-        tc = next((tc for start, width, tc in row_grid(rows[int(m[2]) - 1])
-                   if start <= col < start + width), None)
+        tc = next(
+            (
+                tc
+                for start, width, tc in row_grid(rows[int(m[2]) - 1])
+                if start <= col < start + width
+            ),
+            None,
+        )
         if tc is None:
             raise EditError(f"locator를 찾을 수 없음: {loc!r}")
         if is_vmerge_continue(tc):
-            raise EditError(f"세로 병합의 이어짐 칸: {loc!r} — 병합이 시작되는 행의 locator를 쓰십시오")
+            raise EditError(
+                f"세로 병합의 이어짐 칸: {loc!r} — 병합이 시작되는 행의 locator를 쓰십시오"
+            )
         return tc
 
     def row(self, tbl, n, field):
@@ -277,6 +294,7 @@ def need_editable(kind, loc):
 
 
 # --- 편집 종류별 풀이: 각각 (지금 적용할 함수, 마지막에 미룰지) 를 돌려줌 -------------------
+
 
 def plan_replace(ctx, e):
     text, loc = need_text(e), e.get("at")
@@ -324,7 +342,9 @@ def plan_row_add(ctx, e):
     if any("\n" in c or "\r" in c for c in cells):
         raise EditError("cells에 줄바꿈이 있음")
     if continues_merge(anchor.getnext()):
-        raise EditError(f"행 {e.get('after')} 뒤는 세로 병합 중간이라 행을 넣을 수 없음")
+        raise EditError(
+            f"행 {e.get('after')} 뒤는 세로 병합 중간이라 행을 넣을 수 없음"
+        )
     clone = copy.deepcopy(like)
     strip_bookmarks(clone)
     # 견본 행의 세로 병합 표시를 그대로 두면 새 칸 글이 위 칸에 묻히거나 아래 행을 끌어들입니다.
@@ -353,8 +373,12 @@ def plan_row_delete(ctx, e):
     tr = ctx.row(tbl, e.get("row"), "row")
     if tr in ctx.gone:
         raise EditError(f"이미 지우기로 한 행: {e.get('row')}")
-    if any(is_vmerge_restart(tc) for tc in tr.findall(W_TC)) and continues_merge(tr.getnext()):
-        raise EditError(f"행 {e.get('row')}은 세로 병합이 시작되는 행이라 지울 수 없음 (이어진 행이 고아가 됨)")
+    if any(is_vmerge_restart(tc) for tc in tr.findall(W_TC)) and continues_merge(
+        tr.getnext()
+    ):
+        raise EditError(
+            f"행 {e.get('row')}은 세로 병합이 시작되는 행이라 지울 수 없음 (이어진 행이 고아가 됨)"
+        )
     done = ctx.row_deletes.setdefault(tbl, set())
     done.add(tr)
     ctx.gone.add(tr)
@@ -364,8 +388,11 @@ def plan_row_delete(ctx, e):
 
 
 PLANNERS = {
-    "replace": plan_replace, "insert_after": plan_insert_after, "delete": plan_delete,
-    "row_add": plan_row_add, "row_delete": plan_row_delete,
+    "replace": plan_replace,
+    "insert_after": plan_insert_after,
+    "delete": plan_delete,
+    "row_add": plan_row_add,
+    "row_delete": plan_row_delete,
 }
 
 
@@ -387,6 +414,7 @@ def build_plan(ctx, edits):
 
 # --- 명령 ---------------------------------------------------------------------------
 
+
 def yaml_error_brief(exc: Exception) -> str:
     """YAML 읽기 오류를 원문 없이 — PyYAML 메시지는 틀린 줄을 그대로 보여 주므로(개인정보·비밀값)
     종류와 위치만 남깁니다(리뷰 3차 M9). 파일 오류(OSError)는 경로만 담으므로 그대로 둡니다."""
@@ -407,7 +435,9 @@ def load_yaml(path, what):
     try:
         return yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
-        raise UsageError(f"{what}을 읽을 수 없음: {path} ({yaml_error_brief(exc)})") from exc
+        raise UsageError(
+            f"{what}을 읽을 수 없음: {path} ({yaml_error_brief(exc)})"
+        ) from exc
 
 
 def open_sample(path):
@@ -446,14 +476,22 @@ def cmd_apply(args):
     if not isinstance(edits, list):
         raise UsageError("edits.yaml은 편집 항목의 목록이어야 함")
     profile = load_yaml(args.profile, "profile") or {}
-    allowed = ((profile.get("design") or {}).get("styles_allowed") or []) if isinstance(profile, dict) else []
+    allowed = (
+        ((profile.get("design") or {}).get("styles_allowed") or [])
+        if isinstance(profile, dict)
+        else []
+    )
     ctx = Ctx(doc, allowed)
     steps, failed = build_plan(ctx, edits)
     if not failed:
         for step in steps:
             step()
         save(doc, args.out)
-    report = {"applied": 0 if failed else len(steps), "failed": failed, "warnings": ctx.warnings}
+    report = {
+        "applied": 0 if failed else len(steps),
+        "failed": failed,
+        "warnings": ctx.warnings,
+    }
     print(json.dumps(report, ensure_ascii=False))
     return 1 if failed else 0
 

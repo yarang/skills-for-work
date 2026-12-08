@@ -7,6 +7,7 @@ docs/briefs/brief_newdoc.md N2.
 사용자 카탈로그는 `DOCU_WRITER_TEMPLATES`를 빈 폴더로 두어 이 컴퓨터의
 `~/.config/docu-writer/templates/`가 섞이지 않게 합니다.
 """
+
 import json
 import os
 import subprocess
@@ -19,10 +20,28 @@ from conftest import PII_YAML, ROOT, assert_no_pii, uv
 
 CATALOG = ROOT / "newdoc/skills/newdoc-workflow/scripts/catalog.py"
 ROUTE_KEYS = {
-    "route", "format", "doc_type", "theme", "catalog_id", "file", "profile", "reference_doc",
-    "tokens", "preset", "template_path", "pack_path", "catalog_source", "mode",
+    "route",
+    "format",
+    "doc_type",
+    "theme",
+    "catalog_id",
+    "file",
+    "profile",
+    "reference_doc",
+    "tokens",
+    "preset",
+    "template_path",
+    "pack_path",
+    "catalog_source",
+    "mode",
 }
-PRESETS = {"보고서": "보고서", "계획서": "계획서", "기안문": "기안문", "회의록": "회의록", "보도자료": "보도자료"}
+PRESETS = {
+    "보고서": "보고서",
+    "계획서": "계획서",
+    "기안문": "기안문",
+    "회의록": "회의록",
+    "보도자료": "보도자료",
+}
 
 
 def real(path) -> str:
@@ -38,7 +57,11 @@ def touch(path: Path, data: bytes = b"x") -> Path:
 def write_catalog(folder: Path, data, raw: str | None = None) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "catalog.yaml"
-    text = raw if raw is not None else yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
+    text = (
+        raw
+        if raw is not None
+        else yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
+    )
     path.write_text(text, encoding="utf-8")
     return path
 
@@ -47,8 +70,12 @@ def plugin_data(**over) -> dict:
     data = {
         "catalog_version": 1,
         "themes": {
-            "docx": {"default": {"reference_doc": "themes/docx/default.docx",
-                                 "tokens": "themes/docx/default.tokens.yaml"}},
+            "docx": {
+                "default": {
+                    "reference_doc": "themes/docx/default.docx",
+                    "tokens": "themes/docx/default.tokens.yaml",
+                }
+            },
             "hwpx": {"default": {"preset_map": dict(PRESETS)}},
             "md": {},
         },
@@ -68,18 +95,30 @@ def env(tmp_path):
     user.mkdir()
     proc_env = dict(os.environ, DOCU_WRITER_TEMPLATES=str(user))
     return {
-        "tmp": tmp_path, "plugin": plugin, "user": user, "env": proc_env,
-        "plugin_cat": write_catalog(plugin, plugin_data()), "out": tmp_path / "work/route.json",
+        "tmp": tmp_path,
+        "plugin": plugin,
+        "user": user,
+        "env": proc_env,
+        "plugin_cat": write_catalog(plugin, plugin_data()),
+        "out": tmp_path / "work/route.json",
     }
 
 
 def cat(env, *args, cwd=None, proc_env=None):
-    return uv(CATALOG, "--plugin-catalog", env["plugin_cat"], *args,
-              env=proc_env or env["env"], cwd=cwd)
+    return uv(
+        CATALOG,
+        "--plugin-catalog",
+        env["plugin_cat"],
+        *args,
+        env=proc_env or env["env"],
+        cwd=cwd,
+    )
 
 
 def match(env, doc_type, fmt, **kw):
-    return cat(env, "match", "--type", doc_type, "--format", fmt, "--out", env["out"], **kw)
+    return cat(
+        env, "match", "--type", doc_type, "--format", fmt, "--out", env["out"], **kw
+    )
 
 
 def route(env) -> dict:
@@ -100,6 +139,7 @@ def assert_refused(proc, env):
 
 # --- 1 docx 테마 -----------------------------------------------------------------
 
+
 def test_docx_theme_match(env):
     proc = match(env, "보고서", "docx")
     assert proc.returncode == 0, proc.stderr
@@ -107,9 +147,20 @@ def test_docx_theme_match(env):
     tokens = real(env["plugin"] / "themes/docx/default.tokens.yaml")
     assert lines(proc) == [ref, tokens]
     assert route(env) == {
-        "route": "theme", "format": "docx", "doc_type": "보고서", "theme": "docx/default",
-        "catalog_id": None, "file": None, "profile": None, "reference_doc": ref, "tokens": tokens,
-        "preset": None, "template_path": None, "pack_path": None, "catalog_source": "plugin", "mode": None,
+        "route": "theme",
+        "format": "docx",
+        "doc_type": "보고서",
+        "theme": "docx/default",
+        "catalog_id": None,
+        "file": None,
+        "profile": None,
+        "reference_doc": ref,
+        "tokens": tokens,
+        "preset": None,
+        "template_path": None,
+        "pack_path": None,
+        "catalog_source": "plugin",
+        "mode": None,
     }
     assert "보고서" in env["out"].read_text(encoding="utf-8")  # ensure_ascii=False
 
@@ -126,13 +177,18 @@ def test_docx_theme_without_tokens(env):
 
 # --- 2 hwpx preset_map -----------------------------------------------------------
 
+
 @pytest.mark.parametrize("given", ["보고서", " 보 고 서 ", "보고　서"])
 def test_hwpx_preset_match(env, given):
     proc = match(env, given, "hwpx")
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout == ""
     got = route(env)
-    assert (got["route"], got["theme"], got["preset"]) == ("theme", "hwpx/default", "보고서")
+    assert (got["route"], got["theme"], got["preset"]) == (
+        "theme",
+        "hwpx/default",
+        "보고서",
+    )
     assert got["doc_type"] == given
     assert got["catalog_source"] == "plugin"
     assert got["template_path"] is None and got["pack_path"] is None
@@ -144,7 +200,9 @@ def test_hwpx_preset_no_prefix_match(env):
     assert proc.stdout == ""
     got = route(env)
     assert got["route"] == "none"
-    assert got["theme"] is None and got["preset"] is None and got["catalog_source"] is None
+    assert (
+        got["theme"] is None and got["preset"] is None and got["catalog_source"] is None
+    )
 
 
 @pytest.mark.parametrize("key", ["template_path", "pack_path"])
@@ -163,10 +221,14 @@ def test_hwpx_template_theme(env, key):
 
 # --- 3 hwpx 배타 -----------------------------------------------------------------
 
+
 def test_hwpx_two_kinds_rejected(env):
     touch(env["plugin"] / "themes/hwpx/부서.hwpx")
     data = plugin_data()
-    data["themes"]["hwpx"]["default"] = {"preset_map": dict(PRESETS), "template_path": "themes/hwpx/부서.hwpx"}
+    data["themes"]["hwpx"]["default"] = {
+        "preset_map": dict(PRESETS),
+        "template_path": "themes/hwpx/부서.hwpx",
+    }
     env["plugin_cat"] = write_catalog(env["plugin"], data)
     proc = cat(env, "check", env["plugin_cat"])
     assert proc.returncode == 1
@@ -177,8 +239,14 @@ def test_hwpx_two_kinds_rejected(env):
 
 # --- check 규칙 ------------------------------------------------------------------
 
+
 def _bad_fixed(**over):
-    entry = {"id": "a", "doc_type": ["기안문"], "format": "docx", "file": "fixed/a.docx"}
+    entry = {
+        "id": "a",
+        "doc_type": ["기안문"],
+        "format": "docx",
+        "file": "fixed/a.docx",
+    }
     entry.update(over)
     return [{k: v for k, v in entry.items() if v is not None}]
 
@@ -188,16 +256,24 @@ BAD = {
     "fixed_no_id": lambda d: d.update(fixed=_bad_fixed(id=None)),
     "fixed_no_doc_type": lambda d: d.update(fixed=_bad_fixed(doc_type=None)),
     "fixed_doc_type_str": lambda d: d.update(fixed=_bad_fixed(doc_type="기안문")),
-    "fixed_doc_type_empty_item": lambda d: d.update(fixed=_bad_fixed(doc_type=["기안문", " "])),
+    "fixed_doc_type_empty_item": lambda d: d.update(
+        fixed=_bad_fixed(doc_type=["기안문", " "])
+    ),
     "fixed_no_format": lambda d: d.update(fixed=_bad_fixed(format=None)),
     "fixed_bad_format": lambda d: d.update(fixed=_bad_fixed(format="pptx")),
     "fixed_no_file": lambda d: d.update(fixed=_bad_fixed(file=None)),
     "fixed_dup_id": lambda d: d.update(fixed=_bad_fixed() + _bad_fixed()),
     "fixed_bad_mode": lambda d: d.update(fixed=_bad_fixed(mode="update")),
-    "theme_bad_format": lambda d: d["themes"].update(pptx={"default": {"reference_doc": "x.pptx"}}),
-    "docx_no_reference": lambda d: d["themes"]["docx"].update(default={"tokens": "themes/docx/default.tokens.yaml"}),
+    "theme_bad_format": lambda d: d["themes"].update(
+        pptx={"default": {"reference_doc": "x.pptx"}}
+    ),
+    "docx_no_reference": lambda d: d["themes"]["docx"].update(
+        default={"tokens": "themes/docx/default.tokens.yaml"}
+    ),
     "file_missing": lambda d: d.update(fixed=_bad_fixed(file="fixed/없음.docx")),
-    "profile_missing": lambda d: d.update(fixed=_bad_fixed(profile="fixed/없음.profile.yaml")),
+    "profile_missing": lambda d: d.update(
+        fixed=_bad_fixed(profile="fixed/없음.profile.yaml")
+    ),
     # 리뷰 3차 M7: 경로가 있어도 폴더면 파일이 아닙니다.
     "file_is_dir": lambda d: d.update(fixed=_bad_fixed(file="fixed")),
     "profile_is_dir": lambda d: d.update(fixed=_bad_fixed(profile="fixed")),
@@ -233,18 +309,28 @@ def test_check_user_dup_of_plugin_id_is_fine(env):
 
 # --- 4 md ------------------------------------------------------------------------
 
+
 def test_md_is_none(env):
     proc = match(env, "보고서", "md")
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout == ""
     got = route(env)
-    assert got["route"] == "none" and got["format"] == "md" and got["doc_type"] == "보고서"
+    assert (
+        got["route"] == "none" and got["format"] == "md" and got["doc_type"] == "보고서"
+    )
     assert all(got[k] is None for k in ROUTE_KEYS - {"route", "format", "doc_type"})
 
 
 # --- 5 우선순위 ------------------------------------------------------------------
 
-def _fixed(fid, fmt="hwpx", file="fixed/기안문.hwpx", profile=None, doc_type=("기안문", "내부 결재")):
+
+def _fixed(
+    fid,
+    fmt="hwpx",
+    file="fixed/기안문.hwpx",
+    profile=None,
+    doc_type=("기안문", "내부 결재"),
+):
     entry = {"id": fid, "doc_type": list(doc_type), "format": fmt, "file": file}
     if profile:
         entry["profile"] = profile
@@ -258,11 +344,23 @@ def test_fixed_beats_theme(env):
     env["plugin_cat"] = write_catalog(env["plugin"], plugin_data(fixed=fixed))
     proc = match(env, "내부결재", "hwpx")
     assert proc.returncode == 0, proc.stderr
-    f, p = real(env["plugin"] / "fixed/기안문.hwpx"), real(env["plugin"] / "fixed/기안문.profile.yaml")
+    f, p = (
+        real(env["plugin"] / "fixed/기안문.hwpx"),
+        real(env["plugin"] / "fixed/기안문.profile.yaml"),
+    )
     assert lines(proc) == [f, p]
     got = route(env)
-    assert (got["route"], got["catalog_id"], got["file"], got["profile"]) == ("fixed", "우리과-기안문", f, p)
-    assert got["catalog_source"] == "plugin" and got["theme"] is None and got["preset"] is None
+    assert (got["route"], got["catalog_id"], got["file"], got["profile"]) == (
+        "fixed",
+        "우리과-기안문",
+        f,
+        p,
+    )
+    assert (
+        got["catalog_source"] == "plugin"
+        and got["theme"] is None
+        and got["preset"] is None
+    )
     assert got["mode"] == "sample"  # mode를 적지 않으면 견본
 
 
@@ -277,9 +375,16 @@ def test_fixed_needs_same_format(env):
 def test_user_fixed_same_id_replaces_plugin(env):
     touch(env["plugin"] / "fixed/기안문.hwpx")
     touch(env["user"] / "fixed/새기안문.hwpx")
-    env["plugin_cat"] = write_catalog(env["plugin"], plugin_data(fixed=[_fixed("우리과-기안문")]))
-    write_catalog(env["user"], {"catalog_version": 1,
-                                "fixed": [_fixed("우리과-기안문", file="fixed/새기안문.hwpx")]})
+    env["plugin_cat"] = write_catalog(
+        env["plugin"], plugin_data(fixed=[_fixed("우리과-기안문")])
+    )
+    write_catalog(
+        env["user"],
+        {
+            "catalog_version": 1,
+            "fixed": [_fixed("우리과-기안문", file="fixed/새기안문.hwpx")],
+        },
+    )
     proc = match(env, "기안문", "hwpx")
     assert proc.returncode == 0, proc.stderr
     got = route(env)
@@ -292,7 +397,9 @@ def test_user_fixed_before_plugin_fixed(env):
     touch(env["plugin"] / "fixed/기안문.hwpx")
     touch(env["user"] / "fixed/b.hwpx")
     env["plugin_cat"] = write_catalog(env["plugin"], plugin_data(fixed=[_fixed("a")]))
-    write_catalog(env["user"], {"catalog_version": 1, "fixed": [_fixed("b", file="fixed/b.hwpx")]})
+    write_catalog(
+        env["user"], {"catalog_version": 1, "fixed": [_fixed("b", file="fixed/b.hwpx")]}
+    )
     proc = match(env, "기안문", "hwpx")
     assert proc.returncode == 0, proc.stderr
     assert (route(env)["catalog_id"], route(env)["catalog_source"]) == ("b", "user")
@@ -308,8 +415,13 @@ def test_first_fixed_in_catalog_order(env):
 
 def test_user_theme_replaces_plugin(env):
     touch(env["user"] / "mine.docx")
-    write_catalog(env["user"], {"catalog_version": 1,
-                                "themes": {"docx": {"default": {"reference_doc": "mine.docx"}}}})
+    write_catalog(
+        env["user"],
+        {
+            "catalog_version": 1,
+            "themes": {"docx": {"default": {"reference_doc": "mine.docx"}}},
+        },
+    )
     proc = match(env, "보고서", "docx")
     assert proc.returncode == 0, proc.stderr
     got = route(env)
@@ -320,19 +432,27 @@ def test_user_theme_replaces_plugin(env):
 
 def test_user_other_theme_keeps_plugin_default(env):
     touch(env["user"] / "mine.docx")
-    write_catalog(env["user"], {"catalog_version": 1,
-                                "themes": {"docx": {"formal": {"reference_doc": "mine.docx"}}}})
+    write_catalog(
+        env["user"],
+        {
+            "catalog_version": 1,
+            "themes": {"docx": {"formal": {"reference_doc": "mine.docx"}}},
+        },
+    )
     assert match(env, "보고서", "docx").returncode == 0
     assert route(env)["catalog_source"] == "plugin"
 
 
 # --- 6 상대 경로 -----------------------------------------------------------------
 
+
 def test_relative_path_against_user_catalog(env):
     touch(env["user"] / "fixed/x.hwpx")
     decoy = env["tmp"] / "cwd"
     touch(decoy / "fixed/x.hwpx")
-    write_catalog(env["user"], {"catalog_version": 1, "fixed": [_fixed("x", file="fixed/x.hwpx")]})
+    write_catalog(
+        env["user"], {"catalog_version": 1, "fixed": [_fixed("x", file="fixed/x.hwpx")]}
+    )
     proc = match(env, "기안문", "hwpx", cwd=decoy)
     assert proc.returncode == 0, proc.stderr
     assert route(env)["file"] == real(env["user"] / "fixed/x.hwpx")
@@ -340,16 +460,29 @@ def test_relative_path_against_user_catalog(env):
 
 # --- 7·8 파일 없음·덮어쓰기 ------------------------------------------------------
 
+
 # 리뷰 3차 M7: str.splitlines가 줄 끝으로 보는 U+2028·U+0085·VT·FF도 한 줄 규칙을 깹니다.
-@pytest.mark.parametrize("name", ["부\n서.hwpx", "부\r서.hwpx", "부서.hwpx ", "부\u2028서.hwpx",
-                                  "부\x85서.hwpx", "부\x0b서.hwpx", "부\x0c서.hwpx"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "부\n서.hwpx",
+        "부\r서.hwpx",
+        "부서.hwpx ",
+        "부\u2028서.hwpx",
+        "부\x85서.hwpx",
+        "부\x0b서.hwpx",
+        "부\x0c서.hwpx",
+    ],
+)
 def test_match_rejects_paths_breaking_line_based_protection(env, name):
     """보호 목록은 한 줄에 경로 하나(write_guard가 줄로 읽음) — 줄바꿈·앞뒤 공백이 든 경로는 거부."""
     touch(env["plugin"] / "themes/hwpx" / name)
     data = plugin_data()
     data["themes"]["hwpx"]["default"] = {"template_path": f"themes/hwpx/{name}"}
     # 이스케이프한 YAML로 씁니다 — 날 U+0085는 YAML이 공백으로 접어 경로가 바뀝니다.
-    env["plugin_cat"] = write_catalog(env["plugin"], None, raw=yaml.safe_dump(data, allow_unicode=False))
+    env["plugin_cat"] = write_catalog(
+        env["plugin"], None, raw=yaml.safe_dump(data, allow_unicode=False)
+    )
     proc = match(env, "아무 종류", "hwpx")
     assert_refused(proc, env)
     assert "themes/hwpx" in proc.stderr and "줄바꿈" in proc.stderr
@@ -383,8 +516,19 @@ def test_match_removes_partial_route_on_write_failure(env, monkeypatch, capsys):
 
     monkeypatch.setattr(mod, "open", fake_open, raising=False)
     monkeypatch.setenv("DOCU_WRITER_TEMPLATES", str(env["user"]))
-    ret = mod.main(["--plugin-catalog", str(env["plugin_cat"]), "match",
-                    "--type", "보고서", "--format", "docx", "--out", str(env["out"])])
+    ret = mod.main(
+        [
+            "--plugin-catalog",
+            str(env["plugin_cat"]),
+            "match",
+            "--type",
+            "보고서",
+            "--format",
+            "docx",
+            "--out",
+            str(env["out"]),
+        ]
+    )
     assert ret == 2
     assert not env["out"].exists()
     captured = capsys.readouterr()
@@ -413,8 +557,19 @@ def test_match_keeps_route_created_meanwhile(env, monkeypatch, capsys):
 
     monkeypatch.setattr(mod, "open", racing_open, raising=False)
     monkeypatch.setenv("DOCU_WRITER_TEMPLATES", str(env["user"]))
-    ret = mod.main(["--plugin-catalog", str(env["plugin_cat"]), "match",
-                    "--type", "보고서", "--format", "docx", "--out", str(env["out"])])
+    ret = mod.main(
+        [
+            "--plugin-catalog",
+            str(env["plugin_cat"]),
+            "match",
+            "--type",
+            "보고서",
+            "--format",
+            "docx",
+            "--out",
+            str(env["out"]),
+        ]
+    )
     assert ret == 2
     assert env["out"].read_text(encoding="utf-8") == "남의 것"
     assert capsys.readouterr().out == ""
@@ -460,8 +615,11 @@ def test_existing_out_not_overwritten(env):
 
 # --- 9 카탈로그 문법 -------------------------------------------------------------
 
+
 def test_plugin_yaml_syntax_error(env):
-    env["plugin_cat"] = write_catalog(env["plugin"], None, raw="catalog_version: 1\nthemes: [\n")
+    env["plugin_cat"] = write_catalog(
+        env["plugin"], None, raw="catalog_version: 1\nthemes: [\n"
+    )
     assert_refused(match(env, "보고서", "docx"), env)
 
 
@@ -496,9 +654,14 @@ def test_templates_dir_without_catalog_is_empty(env):
 
 # --- 10 HOME 기본 위치 -----------------------------------------------------------
 
+
 def _uv_dirs() -> dict:
-    cache = subprocess.run(["uv", "cache", "dir"], capture_output=True, text=True, check=True).stdout.strip()
-    py = subprocess.run(["uv", "python", "dir"], capture_output=True, text=True, check=True).stdout.strip()
+    cache = subprocess.run(
+        ["uv", "cache", "dir"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    py = subprocess.run(
+        ["uv", "python", "dir"], capture_output=True, text=True, check=True
+    ).stdout.strip()
     return {"UV_CACHE_DIR": cache, "UV_PYTHON_INSTALL_DIR": py}
 
 
@@ -525,22 +688,34 @@ def test_home_config_catalog_used(env, home_env):
     home, proc_env = home_env
     folder = home / ".config/docu-writer/templates"
     touch(folder / "mine.docx")
-    write_catalog(folder, {"catalog_version": 1, "themes": {"docx": {"default": {"reference_doc": "mine.docx"}}}})
+    write_catalog(
+        folder,
+        {
+            "catalog_version": 1,
+            "themes": {"docx": {"default": {"reference_doc": "mine.docx"}}},
+        },
+    )
     proc = match(env, "보고서", "docx", proc_env=proc_env)
     assert proc.returncode == 0, proc.stderr
     got = route(env)
-    assert got["catalog_source"] == "user" and got["reference_doc"] == real(folder / "mine.docx")
+    assert got["catalog_source"] == "user" and got["reference_doc"] == real(
+        folder / "mine.docx"
+    )
 
 
 # --- 사용법·list -----------------------------------------------------------------
 
-@pytest.mark.parametrize("args", [
-    ["match", "--type", "보고서", "--format", "pptx", "--out", "{out}"],
-    ["match", "--type", "보고서", "--out", "{out}"],
-    ["match", "--type", "  ", "--format", "docx", "--out", "{out}"],
-    ["bogus"],
-    [],
-])
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["match", "--type", "보고서", "--format", "pptx", "--out", "{out}"],
+        ["match", "--type", "보고서", "--out", "{out}"],
+        ["match", "--type", "  ", "--format", "docx", "--out", "{out}"],
+        ["bogus"],
+        [],
+    ],
+)
 def test_usage_errors(env, args):
     proc = cat(env, *[a.replace("{out}", str(env["out"])) for a in args])
     assert_refused(proc, env)
@@ -555,13 +730,23 @@ def test_help_mentions_plugin_catalog():
 def test_list_shows_sources(env):
     touch(env["user"] / "mine.docx")
     touch(env["user"] / "fixed/b.hwpx")
-    write_catalog(env["user"], {"catalog_version": 1,
-                                "themes": {"docx": {"formal": {"reference_doc": "mine.docx"}}},
-                                "fixed": [_fixed("b", file="fixed/b.hwpx")]})
+    write_catalog(
+        env["user"],
+        {
+            "catalog_version": 1,
+            "themes": {"docx": {"formal": {"reference_doc": "mine.docx"}}},
+            "fixed": [_fixed("b", file="fixed/b.hwpx")],
+        },
+    )
     proc = cat(env, "list")
     assert proc.returncode == 0, proc.stderr
     out = proc.stdout
-    assert "docx/default" in out and "docx/formal" in out and "hwpx/default" in out and "b" in out
+    assert (
+        "docx/default" in out
+        and "docx/formal" in out
+        and "hwpx/default" in out
+        and "b" in out
+    )
     assert "plugin" in out and "user" in out
     only = cat(env, "list", "--format", "hwpx").stdout
     assert "hwpx/default" in only and "docx/default" not in only

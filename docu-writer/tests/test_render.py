@@ -2,6 +2,7 @@
 
 계약: skills/doc-verify/SKILL.md 「렌더 (render.py)」.
 """
+
 import json
 import shutil
 
@@ -10,7 +11,8 @@ import pytest
 from conftest import RENDER, uv
 
 pytestmark = pytest.mark.skipif(
-    not (shutil.which("soffice") and shutil.which("pandoc")), reason="soffice·pandoc 없음"
+    not (shutil.which("soffice") and shutil.which("pandoc")),
+    reason="soffice·pandoc 없음",
 )
 
 
@@ -26,7 +28,9 @@ def test_render_docx(samples, tmp_path):
     pages = render(samples["docx"], out)
     assert [p["page"] for p in pages] == list(range(1, len(pages) + 1))
     assert "추진배경" in "".join(p["text"] for p in pages).replace(" ", "")
-    assert sorted(f.name for f in out.glob("page_*.png")) == [f"page_{i:03d}.png" for i in range(1, len(pages) + 1)]
+    assert sorted(f.name for f in out.glob("page_*.png")) == [
+        f"page_{i:03d}.png" for i in range(1, len(pages) + 1)
+    ]
 
 
 def test_render_pptx_one_page_per_slide(samples, tmp_path):

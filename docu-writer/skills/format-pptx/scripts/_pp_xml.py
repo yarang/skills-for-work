@@ -1,4 +1,5 @@
 """PPTX XML helpers for patch_pptx.py: namespaces, shape walk, text get/set."""
+
 from __future__ import annotations
 
 import copy
@@ -24,7 +25,13 @@ def qn(tag: str) -> str:
     return f"{{{NS[prefix]}}}{local}"
 
 
-SHAPE_TAGS = {qn("p:sp"), qn("p:grpSp"), qn("p:graphicFrame"), qn("p:pic"), qn("p:cxnSp")}
+SHAPE_TAGS = {
+    qn("p:sp"),
+    qn("p:grpSp"),
+    qn("p:graphicFrame"),
+    qn("p:pic"),
+    qn("p:cxnSp"),
+}
 R_PREFIX = "{" + NS["r"] + "}"
 
 
@@ -81,7 +88,9 @@ def shape_kind(el) -> str:
         return "media"
     data = el.find("./a:graphic/a:graphicData", NS)
     uri = data.get("uri") if data is not None else None
-    return {URI_TABLE: "table", URI_CHART: "chart", URI_DIAGRAM: "smartart"}.get(uri, "other")
+    return {URI_TABLE: "table", URI_CHART: "chart", URI_DIAGRAM: "smartart"}.get(
+        uri, "other"
+    )
 
 
 def placeholder_kind(ph_type) -> str:

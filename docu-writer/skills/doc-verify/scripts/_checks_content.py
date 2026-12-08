@@ -3,6 +3,7 @@
 계약: skills/doc-verify/SKILL.md 「검사 항목」·「검사 세부」.
 각 검사는 Ctx를 받아 {id, status, detail, locations} 하나를 돌려줍니다.
 """
+
 import hashlib
 import re
 from collections import Counter
@@ -19,7 +20,7 @@ CIRCLES = set("○ㅇᄋ◦")
 class Ctx:
     profile: dict
     mode: str
-    source: Path | None   # mode: new는 None — 견본 없음
+    source: Path | None  # mode: new는 None — 견본 없음
     expect: str | None
     output: Path
     src: Doc
@@ -30,7 +31,12 @@ class Ctx:
 
 
 def entry(cid: str, status: str, detail: str, locations=None) -> dict:
-    return {"id": cid, "status": status, "detail": detail, "locations": list(locations or [])}
+    return {
+        "id": cid,
+        "status": status,
+        "detail": detail,
+        "locations": list(locations or []),
+    }
 
 
 def new_mode_skip(cid: str, why: str) -> dict:
@@ -49,6 +55,7 @@ def _unique(items) -> list:
 
 # --- hash ------------------------------------------------------------------------
 
+
 def check_hash(ctx: Ctx) -> dict:
     if ctx.mode == "new":
         return new_mode_skip("hash", "견본 없음 (원본 보호는 materials.sha256이 맡음)")
@@ -60,6 +67,7 @@ def check_hash(ctx: Ctx) -> dict:
 
 
 # --- residue ---------------------------------------------------------------------
+
 
 def _pages_with(ctx: Ctx, phrase: str) -> list:
     key = nows(phrase)
@@ -104,7 +112,9 @@ MARKUP = {
     "제목 #": re.compile(r"^[ \t]*#{1,6}[ \t]", re.M),
     # 「__」 굵게는 앞뒤에 글자·밑줄이 붙지 않아야 합니다 — 서명란 「___서명___」을 표지로 잡지 않습니다.
     # 앞뒤 판정은 ASCII 글자만 봅니다 — 「__135건__을」처럼 한글 조사가 붙은 굵게도 잡습니다(agy 6번 후속).
-    "굵게 **": re.compile(r"\*\*[^*\s][^*]*\*\*|(?<![0-9A-Za-z_])__[^_\s][^_]*__(?![0-9A-Za-z_])"),
+    "굵게 **": re.compile(
+        r"\*\*[^*\s][^*]*\*\*|(?<![0-9A-Za-z_])__[^_\s][^_]*__(?![0-9A-Za-z_])"
+    ),
     "탈출 \\": re.compile(r"\\[~*_#>|\[\]`-]"),
     "표 |": re.compile(r"^[ \t]*\|[^\n]*\|[ \t]*$", re.M),
 }
@@ -129,9 +139,20 @@ def check_markup(ctx: Ctx) -> dict:
     # 신규 모드는 견본이 없으므로 「견본에 같은 꼴이 있으면 뺀다」 예외 없이 모든 표지를 봅니다.
     if ctx.out.fmt == "md":
         why = "MD 출력은 마크다운이 곧 형식"
-        return new_mode_skip("markup", why) if ctx.mode == "new" else entry("markup", "skip", why)
-    known = set() if ctx.mode == "new" else {
-        kind for text, _ in doc_search_items(ctx.src) for kind in _markup_kinds(text)}
+        return (
+            new_mode_skip("markup", why)
+            if ctx.mode == "new"
+            else entry("markup", "skip", why)
+        )
+    known = (
+        set()
+        if ctx.mode == "new"
+        else {
+            kind
+            for text, _ in doc_search_items(ctx.src)
+            for kind in _markup_kinds(text)
+        }
+    )
     # 보고에는 종류와 위치만 적습니다 — 결과 글은 양식 값(전화번호·이름)일 수 있습니다(리뷰 3차 H2).
     # 문단과 표 칸(locator가 있는 본문 단위)은 하나하나 셉니다 — 다른 칸·문단에 같은 글이 남아도 모두 셉니다.
     # 표 안 문단 글·글상자 같은 보조 글은 본문 단위와 겹쳐 나오므로(HWPX는 모든 문단이 한 번 더 나옴),
@@ -143,8 +164,10 @@ def check_markup(ctx: Ctx) -> dict:
     for n, (text, loc) in enumerate(doc_search_items(ctx.out)):
         kinds = [k for k in _markup_kinds(text) if k not in known]
         key = nows(text)
-        if not kinds or (n >= len(primary) and any(
-                key in prev and set(kinds) <= got for prev, got in seen)):
+        if not kinds or (
+            n >= len(primary)
+            and any(key in prev and set(kinds) <= got for prev, got in seen)
+        ):
             continue
         seen.append((key, set(kinds)))
         kinds_hit.update(kinds)
@@ -157,6 +180,7 @@ def check_markup(ctx: Ctx) -> dict:
 
 
 # --- placeholder -----------------------------------------------------------------
+
 
 def check_placeholder(ctx: Ctx) -> dict:
     if ctx.placeholders is None:
@@ -174,11 +198,14 @@ def check_placeholder(ctx: Ctx) -> dict:
         missing.append(f'"{expect}" ({where}에 없음)')
         locs.append(str(loc or ""))
     if missing:
-        return entry("placeholder", "fail", f"{len(missing)}건: {brief(missing)}", _unique(locs))
+        return entry(
+            "placeholder", "fail", f"{len(missing)}건: {brief(missing)}", _unique(locs)
+        )
     return entry("placeholder", "pass", f"자리표시 {len(ctx.placeholders)}개 모두 있음")
 
 
 # --- fields ----------------------------------------------------------------------
+
 
 def _field_problem(ctx: Ctx, field: dict, notes: list) -> str | None:
     """칸 하나를 봅니다. 문제가 있으면 설명을, 없으면 None. 판정 못 한 것은 notes에."""
@@ -201,7 +228,9 @@ def _field_problem(ctx: Ctx, field: dict, notes: list) -> str | None:
         # 칸 값은 개인정보일 수 있어 보고에 값 대신 글자 수만 냅니다 (kordoc fields_file 마스킹과 같게).
         return None if ok else f"{fid} 값({len(text)}자)이 {constraint}에 맞지 않음"
     if constraint:
-        notes.append(f"{fid} constraint 「{constraint}」는 판정하지 않음 — ⑦ 리뷰어 확인")
+        notes.append(
+            f"{fid} constraint 「{constraint}」는 판정하지 않음 — ⑦ 리뷰어 확인"
+        )
     return None
 
 
@@ -233,13 +262,18 @@ def check_fields(ctx: Ctx) -> dict:
 
 # --- scope -----------------------------------------------------------------------
 
+
 def _diff_at(a: list, b: list) -> str | None:
     """두 [(글, loc)] 목록이 다르면 결과 쪽 처음 다른 위치를, 같으면 None."""
     for i in range(max(len(a), len(b))):
         ta = a[i][0] if i < len(a) else None
         tb = b[i][0] if i < len(b) else None
         if ta != tb:
-            return (b[i][1] if i < len(b) else None) or (a[i][1] if i < len(a) else None) or "?"
+            return (
+                (b[i][1] if i < len(b) else None)
+                or (a[i][1] if i < len(a) else None)
+                or "?"
+            )
     return None
 
 
@@ -251,7 +285,9 @@ def _scope_regions(ctx: Ctx, sections: list, updated: set) -> list:
     for s in sections:
         sid = s.get("id")
         if sid not in updated:
-            regions.append((str(sid), src_r["ranges"].get(sid), out_r["ranges"].get(sid)))
+            regions.append(
+                (str(sid), src_r["ranges"].get(sid), out_r["ranges"].get(sid))
+            )
     return regions
 
 
@@ -271,21 +307,33 @@ def check_scope(ctx: Ctx) -> dict:
             problems.append(f"{name}: {side}에서 섹션 시작(anchor)을 찾지 못함")
             locs.append(name)
             continue
-        where = _diff_at(block_items(ctx.src.blocks[a[0]:a[1]]), block_items(ctx.out.blocks[b[0]:b[1]]))
+        where = _diff_at(
+            block_items(ctx.src.blocks[a[0] : a[1]]),
+            block_items(ctx.out.blocks[b[0] : b[1]]),
+        )
         if where:
             problems.append(f"{name}: 견본과 다름 ({where})")
             locs.append(where)
     if problems:
         return entry("scope", "fail", brief(problems, 5), _unique(locs))
-    return entry("scope", "pass", f"갱신 범위({', '.join(sorted(updated)) or '없음'}) 밖 변경 없음")
+    return entry(
+        "scope",
+        "pass",
+        f"갱신 범위({', '.join(sorted(updated)) or '없음'}) 밖 변경 없음",
+    )
 
 
 # --- length ----------------------------------------------------------------------
 
+
 def _upper(value):
     if isinstance(value, (list, tuple)):
         value = value[-1] if value else None
-    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    return (
+        value
+        if isinstance(value, (int, float)) and not isinstance(value, bool)
+        else None
+    )
 
 
 def _chars(blocks) -> int:
@@ -312,7 +360,9 @@ def _doc_length(ctx: Ctx, spec: dict, res: dict) -> None:
         res["notes"].append("문서 줄 수는 ⑦ 리뷰어 확인")
 
 
-def _judge(res: dict, name: str, value, limit, unit: str, loc: str | None = None) -> None:
+def _judge(
+    res: dict, name: str, value, limit, unit: str, loc: str | None = None
+) -> None:
     upper = _upper(limit)
     if upper is None or value is None:
         res["notes"].append(f"{name} 상한을 읽을 수 없음")
@@ -325,14 +375,18 @@ def _judge(res: dict, name: str, value, limit, unit: str, loc: str | None = None
 
 
 def _section_length(ctx: Ctx, res: dict) -> None:
-    sections = [s for s in sections_of(ctx.profile) if isinstance(s.get("length"), dict)]
+    sections = [
+        s for s in sections_of(ctx.profile) if isinstance(s.get("length"), dict)
+    ]
     if not sections:
         return
     if ctx.mode == "form":
         # 양식 섹션은 문서 끝까지(표 포함) 이어져 글자 수가 양식 전체가 됩니다 — 최상위 length만 봅니다.
         res["notes"].append("form 모드는 섹션 분량을 보지 않음")
         return
-    loose = ctx.mode == "new"  # 신규 모드는 제목 앞 장 번호(Ⅰ.·1)·가.)를 빼고 h: anchor와 맞춥니다
+    loose = (
+        ctx.mode == "new"
+    )  # 신규 모드는 제목 앞 장 번호(Ⅰ.·1)·가.)를 빼고 h: anchor와 맞춥니다
     ranges = section_ranges(ctx.out, ctx.src, sections_of(ctx.profile), loose)["ranges"]
     for s in sections:
         sid, spec = str(s.get("id")), s["length"]
@@ -341,15 +395,26 @@ def _section_length(ctx: Ctx, res: dict) -> None:
             # 분량 키와 상관없이 남깁니다 — 제목이 바뀌거나 빠진 섹션을 ⑦ 리뷰어가 알 수 있게
             res["notes"].append(f"{sid} 섹션 시작을 찾지 못해 섹션 분량 skip")
         elif "chars" in spec:
-            _judge(res, f"{sid} 글자", _chars(ctx.out.blocks[rng[0]:rng[1]]), spec["chars"], "자", sid)
+            _judge(
+                res,
+                f"{sid} 글자",
+                _chars(ctx.out.blocks[rng[0] : rng[1]]),
+                spec["chars"],
+                "자",
+                sid,
+            )
         for key in ("lines", "pages", "slides"):
             if key in spec:
                 res["notes"].append(f"{sid} {key}는 ⑦ 리뷰어 확인")
 
 
 def check_length(ctx: Ctx) -> dict:
-    spec = ctx.profile.get("length") if isinstance(ctx.profile.get("length"), dict) else {}
-    has_sections = any(isinstance(s.get("length"), dict) for s in sections_of(ctx.profile))
+    spec = (
+        ctx.profile.get("length") if isinstance(ctx.profile.get("length"), dict) else {}
+    )
+    has_sections = any(
+        isinstance(s.get("length"), dict) for s in sections_of(ctx.profile)
+    )
     if not spec and not has_sections:
         return entry("length", "skip", "length 없음")
     res = {"checked": 0, "over": [], "notes": [], "locs": []}
@@ -357,7 +422,16 @@ def check_length(ctx: Ctx) -> dict:
     _section_length(ctx, res)
     notes = "; ".join(res["notes"])
     if res["over"]:
-        return entry("length", "fail", "; ".join(res["over"] + res["notes"]), _unique(res["locs"]))
+        return entry(
+            "length",
+            "fail",
+            "; ".join(res["over"] + res["notes"]),
+            _unique(res["locs"]),
+        )
     if res["checked"]:
-        return entry("length", "pass", f"상한 {res['checked']}개 안" + (f"; {notes}" if notes else ""))
+        return entry(
+            "length",
+            "pass",
+            f"상한 {res['checked']}개 안" + (f"; {notes}" if notes else ""),
+        )
     return entry("length", "skip", notes or "볼 수 있는 분량 기준 없음")

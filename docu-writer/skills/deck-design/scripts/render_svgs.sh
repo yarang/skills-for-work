@@ -33,7 +33,12 @@ fi
 
 TMP_DIR="$(mktemp -d)"
 # 실패 시에도 임시 폴더는 지우되, 실패한 종료 코드를 덮어쓰지 않게 trap 안에서 보존한다.
-trap 'rc=$?; rm -rf "$TMP_DIR"; exit $rc' EXIT
+cleanup() {
+    local rc=$?
+    rm -rf "$TMP_DIR"
+    exit "$rc"
+}
+trap cleanup EXIT
 shopt -s nullglob
 
 # SVG 루트 요소의 width/height 속성을 읽어 "W H"를 돌려준다.

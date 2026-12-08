@@ -5,6 +5,7 @@
 바뀌기를 받아들였고, 0.1.2부터는 추론 토큰 수를 단언한다.
 스크립트는 다음 행에서 PEP 723 인라인 의존성을 갖게 되므로 `uv run --script`로 실행한다.
 """
+
 from __future__ import annotations
 
 import json
@@ -21,8 +22,8 @@ import pytest
 SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "exaone_review.py"
 KEY_ENV_NAMES = ("EXAONE_API_KEY", "EXAONE_BASE_URL", "EXAONE_MODEL", "LLM_ENV_FILE")
 # 스크립트의 상수와 같은 값. 리팩터링 뒤에도 같아야 한다.
-MAX_RETRIES = 5              # 첫 시도를 포함한 최대 시도 횟수
-CONTEXT_LIMIT = 524_288      # 입력 글자 수 + max_tokens 상한
+MAX_RETRIES = 5  # 첫 시도를 포함한 최대 시도 횟수
+CONTEXT_LIMIT = 524_288  # 입력 글자 수 + max_tokens 상한
 DEFAULT_MAX_TOKENS = 16_000  # --max-tokens 기본값
 DEFAULT_PACKET = "# 검토 꾸러미\n- 역할: work-standards:reviewer\n- 관점: code\n"
 # 429 응답. Retry-After를 0으로 두어 재시도 대기가 실제로 흐르지 않게 한다.
@@ -38,8 +39,8 @@ def free_port() -> int:
 class Handler(BaseHTTPRequestHandler):
     """큐의 응답을 순서대로 돌려주고, 요청 경로·헤더·본문을 `seen`에 기록한다."""
 
-    queue: list = []   # [(status, headers, body_bytes)]
-    seen: list = []    # [{"path": str, "headers": {...}, "body": str}]
+    queue: list = []  # [(status, headers, body_bytes)]
+    seen: list = []  # [{"path": str, "headers": {...}, "body": str}]
 
     def log_message(self, *args):  # 표준 로그를 끈다
         pass
@@ -47,7 +48,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", 0))
         body = self.rfile.read(length).decode()
-        Handler.seen.append({"path": self.path, "headers": dict(self.headers), "body": body})
+        Handler.seen.append(
+            {"path": self.path, "headers": dict(self.headers), "body": body}
+        )
         status, headers, payload = Handler.queue.pop(0)
         self.send_response(status)
         for key, value in headers.items():
@@ -100,7 +103,8 @@ def run_script(
     tmp_path: pathlib.Path,
     env_extra: dict[str, str] | None = None,
     *,
-    api_key: str | None = "env-key-0000",  # 기본: 키 파일을 읽지 않게 한다. None이면 환경변수에서 뺀다
+    api_key: str
+    | None = "env-key-0000",  # 기본: 키 파일을 읽지 않게 한다. None이면 환경변수에서 뺀다
     packet: str = DEFAULT_PACKET,
     stdin: str | None = None,
 ) -> subprocess.CompletedProcess:
@@ -111,8 +115,14 @@ def run_script(
     packet_path = tmp_path / "packet.md"
     packet_path.write_text(packet)
     return subprocess.run(
-        script_command("--packet", str(packet_path), "--out", str(tmp_path / "out.md"), *args),
-        capture_output=True, text=True, env=env, timeout=60, input=stdin,
+        script_command(
+            "--packet", str(packet_path), "--out", str(tmp_path / "out.md"), *args
+        ),
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+        input=stdin,
     )
 
 
@@ -129,10 +139,14 @@ def user_content(handler) -> str:
 def test_sse_chunks_concat(tmp_path, server):
     """SSE 조각을 이어 붙여 결과 파일에 쓰는지."""
     base, handler = server
-    handler.queue = [reply([
-        delta(text="첫 문단 "),
-        delta(text="둘째 문단", finish="stop", usage={"reasoning_tokens": 7}),
-    ])]
+    handler.queue = [
+        reply(
+            [
+                delta(text="첫 문단 "),
+                delta(text="둘째 문단", finish="stop", usage={"reasoning_tokens": 7}),
+            ]
+        )
+    ]
     result = run_script([], tmp_path, {"EXAONE_BASE_URL": base})
     assert result.returncode == 0, result.stderr
     text = (tmp_path / "out.md").read_text()
@@ -153,10 +167,14 @@ def test_env_model_reaches_request_and_output_first_line(tmp_path, server):
     """EXAONE_MODEL이 요청 본문의 model과 출력 첫 줄에 반영되는지."""
     base, handler = server
     handler.queue = [reply([delta(text="본문", finish="stop")])]
-    result = run_script([], tmp_path, {"EXAONE_BASE_URL": base, "EXAONE_MODEL": "k-exaone-test"})
+    result = run_script(
+        [], tmp_path, {"EXAONE_BASE_URL": base, "EXAONE_MODEL": "k-exaone-test"}
+    )
     assert result.returncode == 0, result.stderr
     assert request_body(handler)["model"] == "k-exaone-test"
-    assert (tmp_path / "out.md").read_text().splitlines()[0] == "# EXAONE(k-exaone-test) 검토"
+    assert (tmp_path / "out.md").read_text().splitlines()[
+        0
+    ] == "# EXAONE(k-exaone-test) 검토"
 
 
 def test_request_has_stream_effort_model(tmp_path, server):
@@ -221,7 +239,11 @@ def test_request_goes_to_base_url_chat_completions(tmp_path, server):
     result = run_script([], tmp_path, {"EXAONE_BASE_URL": base})
     assert result.returncode == 0, result.stderr
     assert handler.seen[0]["path"] == "/v1/chat/completions"
-    assert handler.seen[0]["headers"].get("Content-Type", "").startswith("application/json")
+    assert (
+        handler.seen[0]["headers"]
+        .get("Content-Type", "")
+        .startswith("application/json")
+    )
 
 
 def test_retry_after_429(tmp_path, server):
@@ -267,7 +289,9 @@ def test_429_max_retries_then_exits_1(tmp_path, server):
 def test_non_429_status_is_not_retried(tmp_path, server, status):
     """429가 아닌 상태(4xx·5xx)는 재시도하지 않는다: 요청 한 번 뒤 종료 코드 1과 "EXAONE API 오류 HTTP <status>"."""
     base, handler = server
-    handler.queue = [(status, {"Retry-After": "0"}, b'{"error": "boom"}')] * 2  # 두 번째는 쓰이면 안 된다
+    handler.queue = [
+        (status, {"Retry-After": "0"}, b'{"error": "boom"}')
+    ] * 2  # 두 번째는 쓰이면 안 된다
     result = run_script([], tmp_path, {"EXAONE_BASE_URL": base})
     assert result.returncode == 1
     assert f"EXAONE API 오류 HTTP {status}" in result.stderr
@@ -292,7 +316,9 @@ def test_connection_refused_exits_1(tmp_path):
     닫힌 포트로 연결을 거절하게 한다. bind만 하고 듣지 않는 포트는 macOS에서 곧바로 거절되지
     않고 약 8초 뒤 시간 초과로 실패하므로 쓰지 않는다.
     """
-    result = run_script([], tmp_path, {"EXAONE_BASE_URL": f"http://127.0.0.1:{free_port()}/v1"})
+    result = run_script(
+        [], tmp_path, {"EXAONE_BASE_URL": f"http://127.0.0.1:{free_port()}/v1"}
+    )
     assert result.returncode == 1
     assert "연결 실패" in result.stderr
     assert not (tmp_path / "out.md").exists()
@@ -302,19 +328,28 @@ def test_key_file_reads_only_exaone_line(tmp_path, server):
     """llm.env에 다른 키 줄이 있어도 EXAONE_API_KEY만 Authorization에 쓰이는지."""
     base, handler = server
     env_file = tmp_path / "llm.env"
-    env_file.write_text('OTHER_API_KEY=other-secret-111\nEXAONE_API_KEY="file-key-9999"\n'
-                        'THIRD_TOKEN=third-secret-333\n')
+    env_file.write_text(
+        'OTHER_API_KEY=other-secret-111\nEXAONE_API_KEY="file-key-9999"\n'
+        "THIRD_TOKEN=third-secret-333\n"
+    )
     handler.queue = [reply([delta(text="ok", finish="stop")])]
-    result = run_script([], tmp_path, {"EXAONE_BASE_URL": base, "LLM_ENV_FILE": str(env_file)},
-                        api_key=None)
+    result = run_script(
+        [],
+        tmp_path,
+        {"EXAONE_BASE_URL": base, "LLM_ENV_FILE": str(env_file)},
+        api_key=None,
+    )
     assert result.returncode == 0, result.stderr
     assert handler.seen[0]["headers"].get("Authorization") == "Bearer file-key-9999"
     dumped = json.dumps(handler.seen)
     assert "other-secret-111" not in dumped and "third-secret-333" not in dumped
 
 
-@pytest.mark.parametrize("env_file_body", [None, "OTHER_API_KEY=other-secret-111\n"],
-                         ids=["env 파일 없음", "EXAONE 줄 없는 env 파일"])
+@pytest.mark.parametrize(
+    "env_file_body",
+    [None, "OTHER_API_KEY=other-secret-111\n"],
+    ids=["env 파일 없음", "EXAONE 줄 없는 env 파일"],
+)
 def test_missing_key_exits_1_without_sending(tmp_path, server, env_file_body):
     """환경변수에도 env 파일에도 EXAONE_API_KEY가 없으면 종료 코드 1과 "EXAONE_API_KEY가 없습니다".
 
@@ -324,8 +359,12 @@ def test_missing_key_exits_1_without_sending(tmp_path, server, env_file_body):
     env_file = tmp_path / "llm.env"
     if env_file_body is not None:
         env_file.write_text(env_file_body)
-    result = run_script([], tmp_path, {"EXAONE_BASE_URL": base, "LLM_ENV_FILE": str(env_file)},
-                        api_key=None)
+    result = run_script(
+        [],
+        tmp_path,
+        {"EXAONE_BASE_URL": base, "LLM_ENV_FILE": str(env_file)},
+        api_key=None,
+    )
     assert result.returncode == 1
     assert "EXAONE_API_KEY가 없습니다" in result.stderr
     assert "other-secret-111" not in result.stderr
@@ -338,8 +377,15 @@ def test_env_key_beats_file(tmp_path, server):
     env_file = tmp_path / "llm.env"
     env_file.write_text("EXAONE_API_KEY=file-key-9999\n")
     handler.queue = [reply([delta(text="ok", finish="stop")])]
-    result = run_script([], tmp_path, {"EXAONE_BASE_URL": base, "LLM_ENV_FILE": str(env_file),
-                                       "EXAONE_API_KEY": "env-key-4242"})
+    result = run_script(
+        [],
+        tmp_path,
+        {
+            "EXAONE_BASE_URL": base,
+            "LLM_ENV_FILE": str(env_file),
+            "EXAONE_API_KEY": "env-key-4242",
+        },
+    )
     assert result.returncode == 0, result.stderr
     assert handler.seen[0]["headers"].get("Authorization") == "Bearer env-key-4242"
 
@@ -363,18 +409,29 @@ def test_diff_bundle_includes_git_diff(tmp_path, server):
     base, handler = server
     repo = tmp_path / "repo"
     repo.mkdir()
+
     def git(*args):
         subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
     git("init", "-q")
-    git("config", "user.email", "t@example.com"); git("config", "user.name", "t")
+    git("config", "user.email", "t@example.com")
+    git("config", "user.name", "t")
     (repo / "a.txt").write_text("one\n")
-    git("add", "."); git("commit", "-qm", "first")
+    git("add", ".")
+    git("commit", "-qm", "first")
     (repo / "a.txt").write_text("one\ntwo\n")
-    git("add", "."); git("commit", "-qm", "second")
-    base_sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD~1"],
-                              capture_output=True, text=True, check=True).stdout.strip()
+    git("add", ".")
+    git("commit", "-qm", "second")
+    base_sha = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD~1"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
     handler.queue = [reply([delta(text="ok", finish="stop")])]
-    result = run_script(["--diff", str(repo), base_sha], tmp_path, {"EXAONE_BASE_URL": base})
+    result = run_script(
+        ["--diff", str(repo), base_sha], tmp_path, {"EXAONE_BASE_URL": base}
+    )
     assert result.returncode == 0, result.stderr
     content = user_content(handler)
     assert f"git diff {base_sha}..HEAD" in content
@@ -385,8 +442,12 @@ def test_stdin_input_gets_line_numbers(tmp_path, server):
     """--stdin-label을 주면 표준 입력이 그 이름과 줄 번호로 묶이는지."""
     base, handler = server
     handler.queue = [reply([delta(text="ok", finish="stop")])]
-    result = run_script(["--stdin-label", "git diff main..."], tmp_path, {"EXAONE_BASE_URL": base},
-                        stdin="+one\n-two\n")
+    result = run_script(
+        ["--stdin-label", "git diff main..."],
+        tmp_path,
+        {"EXAONE_BASE_URL": base},
+        stdin="+one\n-two\n",
+    )
     assert result.returncode == 0, result.stderr
     content = user_content(handler)
     assert "===== git diff main... (줄 번호 포함) =====" in content
@@ -396,16 +457,26 @@ def test_stdin_input_gets_line_numbers(tmp_path, server):
 
 @pytest.mark.parametrize(
     ("packet_chars", "max_tokens"),
-    [(CONTEXT_LIMIT, None),
-     (CONTEXT_LIMIT - DEFAULT_MAX_TOKENS + 1, None),
-     (10, CONTEXT_LIMIT)],
-    ids=["입력이 상한 초과", "입력+기본 max_tokens가 상한 초과", "max_tokens만으로 상한 초과"],
+    [
+        (CONTEXT_LIMIT, None),
+        (CONTEXT_LIMIT - DEFAULT_MAX_TOKENS + 1, None),
+        (10, CONTEXT_LIMIT),
+    ],
+    ids=[
+        "입력이 상한 초과",
+        "입력+기본 max_tokens가 상한 초과",
+        "max_tokens만으로 상한 초과",
+    ],
 )
-def test_input_over_context_limit_exits_1_without_sending(tmp_path, server, packet_chars, max_tokens):
+def test_input_over_context_limit_exits_1_without_sending(
+    tmp_path, server, packet_chars, max_tokens
+):
     """입력 글자 수 + max_tokens가 상한을 넘으면 요청을 보내지 않고 종료 코드 1."""
     base, handler = server
     args = ["--max-tokens", str(max_tokens)] if max_tokens else []
-    result = run_script(args, tmp_path, {"EXAONE_BASE_URL": base}, packet="x" * packet_chars)
+    result = run_script(
+        args, tmp_path, {"EXAONE_BASE_URL": base}, packet="x" * packet_chars
+    )
     assert result.returncode == 1
     assert "입력이 너무 깁니다" in result.stderr
     assert not handler.seen
@@ -448,10 +519,10 @@ def test_secret_attachment_blocks_send(tmp_path, server):
     leak.write_text("첫 줄\nGITHUB_TOKEN=ghp_0123456789abcdefghijklmnop\n셋째 줄\n")
     result = run_script([str(leak)], tmp_path, {"EXAONE_BASE_URL": base})
     assert result.returncode == 3
-    assert "ghp_0123456789" not in result.stderr      # 값은 출력하지 않음
-    assert str(leak) in result.stderr                 # 어느 입력인지
-    assert ":2" in result.stderr                      # 몇 번째 줄인지
-    assert not handler.seen                           # 전송도 하지 않음
+    assert "ghp_0123456789" not in result.stderr  # 값은 출력하지 않음
+    assert str(leak) in result.stderr  # 어느 입력인지
+    assert ":2" in result.stderr  # 몇 번째 줄인지
+    assert not handler.seen  # 전송도 하지 않음
 
 
 def test_allow_secret_like_sends(tmp_path, server):
@@ -460,8 +531,9 @@ def test_allow_secret_like_sends(tmp_path, server):
     leak = tmp_path / "notes.md"
     leak.write_text("GITHUB_TOKEN=ghp_0123456789abcdefghijklmnop\n")
     handler.queue = [reply([delta(text="ok", finish="stop")])]
-    result = run_script(["--allow-secret-like", str(leak)], tmp_path,
-                        {"EXAONE_BASE_URL": base})
+    result = run_script(
+        ["--allow-secret-like", str(leak)], tmp_path, {"EXAONE_BASE_URL": base}
+    )
     assert result.returncode == 0, result.stderr
     assert "ghp_0123456789" in user_content(handler)
 
@@ -485,7 +557,10 @@ def retry_lines(stderr: str) -> list[str]:
 def test_summary_line_reports_reasoning_tokens(tmp_path, server):
     """1: completion_tokens_details.reasoning_tokens가 요약 줄의 토큰 수다(출력 토큰 900은 아니다)."""
     base, handler = server
-    usage = {"completion_tokens": 900, "completion_tokens_details": {"reasoning_tokens": 77}}
+    usage = {
+        "completion_tokens": 900,
+        "completion_tokens_details": {"reasoning_tokens": 77},
+    }
     handler.queue = [reply([delta(text="본문", finish="stop", usage=usage)])]
     result = run_script([], tmp_path, {"EXAONE_BASE_URL": base})
     assert result.returncode == 0, result.stderr

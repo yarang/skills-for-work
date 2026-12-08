@@ -1,8 +1,17 @@
 """PPTX: python-pptx로 표 목록·슬라이드 섹션·레이아웃·지문 후보·빈 플레이스홀더·개체를 읽음."""
+
 import zipfile
 from pathlib import Path
 
-from _pe_common import Candidates, UsageError, cell_text, collapse, line_marker, table_entry, unique
+from _pe_common import (
+    Candidates,
+    UsageError,
+    cell_text,
+    collapse,
+    line_marker,
+    table_entry,
+    unique,
+)
 
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 
@@ -51,8 +60,14 @@ def tables(path: Path):
         table = shape.table
         rows, cols = len(table.rows), len(table.columns)
         first = pptx_cell_text(table.cell(0, 0)) if rows and cols else ""
-        last_row = [pptx_cell_text(table.cell(rows - 1, c)) for c in range(cols)] if rows else []
-        out.append(table_entry(len(out) + 1, rows, cols, first, last_row, 0, warnings, slide=n))
+        last_row = (
+            [pptx_cell_text(table.cell(rows - 1, c)) for c in range(cols)]
+            if rows
+            else []
+        )
+        out.append(
+            table_entry(len(out) + 1, rows, cols, first, last_row, 0, warnings, slide=n)
+        )
     return out, warnings
 
 
@@ -65,7 +80,10 @@ def is_title(shape) -> bool:
 
     if not shape.is_placeholder:
         return False
-    return shape.placeholder_format.type in (PP_PLACEHOLDER.TITLE, PP_PLACEHOLDER.CENTER_TITLE)
+    return shape.placeholder_format.type in (
+        PP_PLACEHOLDER.TITLE,
+        PP_PLACEHOLDER.CENTER_TITLE,
+    )
 
 
 def heading_texts(path: Path):
@@ -92,7 +110,11 @@ def body_paragraphs(prs):
     """제목이 아닌 글 도형의 문단 (슬라이드 번호, 문단)."""
     for n, slide in enumerate(prs.slides, 1):
         for shape in iter_shapes(slide.shapes):
-            if getattr(shape, "has_text_frame", False) and shape.has_text_frame and not is_title(shape):
+            if (
+                getattr(shape, "has_text_frame", False)
+                and shape.has_text_frame
+                and not is_title(shape)
+            ):
                 for para in shape.text_frame.paragraphs:
                     yield n, para
 
@@ -104,7 +126,9 @@ def master_bullets(prs):
         return {}
     out = {}
     for lvl in range(9):
-        found = master.element.xpath(f"./p:txStyles/p:bodyStyle/a:lvl{lvl + 1}pPr/a:buChar/@char")
+        found = master.element.xpath(
+            f"./p:txStyles/p:bodyStyle/a:lvl{lvl + 1}pPr/a:buChar/@char"
+        )
         if found:
             out[lvl] = str(found[0])
     return out
@@ -140,8 +164,14 @@ def form_fields(prs):
     for n, slide in enumerate(prs.slides, 1):
         for ph in slide.placeholders:
             if ph.has_text_frame and not ph.text_frame.text.strip():
-                fields.append({"id": f"f{len(fields) + 1}", "label": ph.name,
-                               "locator": f"sl:{n}/ph:{ph.placeholder_format.idx}", "constraint": ""})
+                fields.append(
+                    {
+                        "id": f"f{len(fields) + 1}",
+                        "label": ph.name,
+                        "locator": f"sl:{n}/ph:{ph.placeholder_format.idx}",
+                        "constraint": "",
+                    }
+                )
     return fields
 
 
@@ -180,8 +210,11 @@ def objects(prs):
             kind = shape_kind(shape)
             if kind:
                 out.append({"kind": kind, "at": f"sl:{n}/sh:{shape.shape_id}"})
-        if slide.has_notes_slide and slide.notes_slide.notes_text_frame is not None \
-                and slide.notes_slide.notes_text_frame.text.strip():
+        if (
+            slide.has_notes_slide
+            and slide.notes_slide.notes_text_frame is not None
+            and slide.notes_slide.notes_text_frame.text.strip()
+        ):
             out.append({"kind": "notes", "at": f"sl:{n}"})
     return out
 

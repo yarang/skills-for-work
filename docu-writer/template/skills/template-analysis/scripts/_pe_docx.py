@@ -1,4 +1,5 @@
 """DOCX: python-docx와 그 lxml 트리로 표 목록·섹션·스타일·지문 후보·빈칸·개체를 읽음."""
+
 import re
 import zipfile
 from pathlib import Path
@@ -126,7 +127,9 @@ def styles_allowed(doc):
     for p in doc.element.body.iter(w("p")):
         pstyle = p.find(f"{w('pPr')}/{w('pStyle')}")
         sid = pstyle.get(w("val")) if pstyle is not None else None
-        used.append(names.get(sid) if sid else (default.name if default is not None else ""))
+        used.append(
+            names.get(sid) if sid else (default.name if default is not None else "")
+        )
         for rstyle in p.iter(w("rStyle")):
             used.append(names.get(rstyle.get(w("val")), ""))
     return unique(used)
@@ -163,19 +166,33 @@ def form_fields(doc):
         header = {col: tc_text(tc) for col, tc in rows[0]} if rows else {}
         for r, cells in enumerate(rows, 1):
             for k, (col, tc) in enumerate(cells):
-                if not BLANK_RE.match(" ".join(para_text(p) for p in own_paragraphs(tc))):
+                if not BLANK_RE.match(
+                    " ".join(para_text(p) for p in own_paragraphs(tc))
+                ):
                     continue
                 left = tc_text(cells[k - 1][1]) if k > 0 else ""
                 label = left or (header.get(col, "") if r > 1 else "")
-                fields.append({"id": f"f{len(fields) + 1}", "label": label,
-                               "locator": f"t:{n}/r:{r}/c:{col}", "constraint": ""})
+                fields.append(
+                    {
+                        "id": f"f{len(fields) + 1}",
+                        "label": label,
+                        "locator": f"t:{n}/r:{r}/c:{col}",
+                        "constraint": "",
+                    }
+                )
     return fields
 
 
 OBJECT_TAGS = {
-    "txbxContent": "textbox", "textbox": "textbox", "fldSimple": "field",
-    "ins": "tracked_change", "del": "tracked_change", "moveFrom": "tracked_change",
-    "moveTo": "tracked_change", "commentRangeStart": "comment", "commentReference": "comment",
+    "txbxContent": "textbox",
+    "textbox": "textbox",
+    "fldSimple": "field",
+    "ins": "tracked_change",
+    "del": "tracked_change",
+    "moveFrom": "tracked_change",
+    "moveTo": "tracked_change",
+    "commentRangeStart": "comment",
+    "commentReference": "comment",
 }
 
 
@@ -191,7 +208,9 @@ def block_objects(block):
             kinds.append("field")
         elif local == "graphicData":
             uri = el.get("uri", "")
-            kinds.append("smartart" if "diagram" in uri else "chart" if "chart" in uri else "")
+            kinds.append(
+                "smartart" if "diagram" in uri else "chart" if "chart" in uri else ""
+            )
     return unique(kinds)
 
 

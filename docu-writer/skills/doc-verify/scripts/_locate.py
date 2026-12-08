@@ -5,6 +5,7 @@
 - 칸: `t:N/r:R/c:C` (모든 형식), `sl:N/sh:K/t/r:R/c:C` (PPTX).
 - 문단: `p:N` (DOCX), `sl:N`·`sl:N/ph:K`·`sl:N/ph:K/p:M`·`sl:N/sh:K/p:M` (PPTX).
 """
+
 import re
 
 from _readers import Doc, Para, nows, search_items
@@ -50,7 +51,9 @@ def para_text(doc: Doc, loc: str) -> str | None:
     if doc.fmt == "docx" and re.fullmatch(r"p:\d+", loc):
         return next((p.text for p in doc.paras if p.loc == loc), None)
     if doc.fmt == "pptx" and re.fullmatch(r"sl:\d+(/(ph|sh):\d+(/p:\d+)?)?", loc):
-        hits = [p.text for p in doc.paras if p.loc == loc or p.loc.startswith(loc + "/")]
+        hits = [
+            p.text for p in doc.paras if p.loc == loc or p.loc.startswith(loc + "/")
+        ]
         return "\n".join(hits) if hits else None
     return None
 
@@ -64,6 +67,7 @@ def field_text(doc: Doc, loc: str | None) -> str | None:
 
 # --- 섹션 ------------------------------------------------------------------------
 
+
 def anchor_items(doc: Doc) -> list:
     """h:"…" anchor 대상 [(공백 뺀 글, 블록 번호)] — 프로파일 추출의 heading_texts와 같은 대상.
 
@@ -76,7 +80,7 @@ def anchor_items(doc: Doc) -> list:
 def chapter_stripped(text: str, pattern: re.Pattern = CHAPTER) -> str:
     """앞 글머리표·장 번호를 뺀 공백 없는 글. 없거나 빼면 아무 글도 남지 않으면 그대로."""
     m = pattern.match(text or "")
-    rest = nows(text[m.end():]) if m and m.end() else ""
+    rest = nows(text[m.end() :]) if m and m.end() else ""
     return rest or nows(text)
 
 
@@ -106,7 +110,10 @@ def _loose_matches(doc: Doc, key: str) -> list:
     - 없으면 일반 문단을 글이 똑같을 때만 셉니다(번호·글머리표를 빼고 맞추지 않음) — 제목을
       일반 스타일로 쓴 섹션도 찾되, 제목을 고친 섹션이 본문 「○ 현황」에 잡히지는 않습니다.
     제목 스타일이 없는 문서(HWPX 등)는 모든 문단이 대상이고 항목 제목 표지(□■◆◇▶▷)만 뺍니다."""
-    items = [(text, i, _raw_text(doc, k, text, i)) for k, (text, i) in enumerate(anchor_items(doc))]
+    items = [
+        (text, i, _raw_text(doc, k, text, i))
+        for k, (text, i) in enumerate(anchor_items(doc))
+    ]
     styled = any((_heading_of(doc, i) or "").startswith("h") for _, i, _ in items)
     pattern = CHAPTER if styled or doc.fmt in ("md", "pptx") else HEAD_CHAPTER
 
@@ -140,7 +147,14 @@ def anchor_key(src: Doc, anchor) -> tuple[str, int] | None:
         return nows(m.group(1)), int(m.group(2) or 1)
     if src.fmt != "docx" or not re.fullmatch(r"p:\d+", anchor):
         return None
-    idx = next((i for i, b in enumerate(src.blocks) if isinstance(b, Para) and b.loc == anchor), None)
+    idx = next(
+        (
+            i
+            for i, b in enumerate(src.blocks)
+            if isinstance(b, Para) and b.loc == anchor
+        ),
+        None,
+    )
     if idx is None or not nows(src.blocks[idx].text):
         return None
     key = nows(src.blocks[idx].text)
@@ -152,7 +166,9 @@ def _slide_no(anchor) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def slide_candidates(doc: Doc, src: Doc, anchor, last: int | None = None) -> list | None:
+def slide_candidates(
+    doc: Doc, src: Doc, anchor, last: int | None = None
+) -> list | None:
     """PPTX `sl:N` → 섹션 시작 후보 결과 슬라이드 번호들(결과 순서). 슬라이드 anchor가 아니면 None.
 
     견본 N번 슬라이드의 id(p:sldId)를 결과에서 찾습니다. 그래서 제목 글이 바뀌어도, slide_dup·
@@ -171,7 +187,7 @@ def slide_candidates(doc: Doc, src: Doc, anchor, last: int | None = None) -> lis
         return []
     if not set(src.slide_ids) & set(doc.slide_ids):
         return [n] if n <= len(doc.slide_ids) else []
-    span = src.slide_ids[n - 1:min(max(last or n, n), len(src.slide_ids))]
+    span = src.slide_ids[n - 1 : min(max(last or n, n), len(src.slide_ids))]
     return sorted(doc.slide_ids.index(sid) + 1 for sid in span if sid in doc.slide_ids)
 
 
@@ -181,9 +197,15 @@ def slide_anchor(doc: Doc, src: Doc, anchor, last: int | None = None) -> int | N
     return None if found is None else (found[0] if found else 0)
 
 
-def _find_para(doc: Doc, key: str, occ: int, start: int, loose: bool = False) -> tuple[int | None, bool]:
+def _find_para(
+    doc: Doc, key: str, occ: int, start: int, loose: bool = False
+) -> tuple[int | None, bool]:
     """(블록 번호 | None, 뒤로 찾았나). find_para 참고."""
-    matches = _loose_matches(doc, key) if loose else [i for t, i in anchor_items(doc) if t == key]
+    matches = (
+        _loose_matches(doc, key)
+        if loose
+        else [i for t, i in anchor_items(doc) if t == key]
+    )
     for n, i in enumerate(matches, 1):
         if n == occ:
             if i >= start or not loose:
@@ -193,7 +215,9 @@ def _find_para(doc: Doc, key: str, occ: int, start: int, loose: bool = False) ->
     return None, False
 
 
-def find_para(doc: Doc, key: str, occ: int, start: int, loose: bool = False) -> int | None:
+def find_para(
+    doc: Doc, key: str, occ: int, start: int, loose: bool = False
+) -> int | None:
     """key 글의 occ번째 anchor 대상을 담은 블록 번호. start 앞이면 None.
 
     loose(신규 모드)면 글이 같거나, 앞 글머리표·장 번호를 뺀 글이 같은 문단도 맞는 것으로 셉니다.
@@ -207,7 +231,9 @@ def find_para(doc: Doc, key: str, occ: int, start: int, loose: bool = False) -> 
 
 def find_slide(doc: Doc, sn: int, start: int) -> int | None:
     """슬라이드 sn의 첫 블록 번호. 블록이 없거나 start 앞이면 None."""
-    idx = next((i for i, b in enumerate(doc.blocks) if getattr(b, "slide", None) == sn), None)
+    idx = next(
+        (i for i, b in enumerate(doc.blocks) if getattr(b, "slide", None) == sn), None
+    )
     return idx if idx is not None and idx >= start else None
 
 
@@ -218,16 +244,26 @@ def _source_slide(src: Doc, anchor) -> int | None:
         return n
     key = anchor_key(src, anchor)
     idx = find_para(src, key[0], key[1], 0) if key else None
-    return getattr(src.blocks[idx], "slide", None) if idx is not None and 0 <= idx < len(src.blocks) else None
+    return (
+        getattr(src.blocks[idx], "slide", None)
+        if idx is not None and 0 <= idx < len(src.blocks)
+        else None
+    )
 
 
 def _first_gone(doc: Doc, src: Doc, n: int) -> bool:
     """견본 n번 슬라이드가 결과에서 지워졌나. id로 볼 수 없으면(id를 새로 매김) False."""
     shared = set(src.slide_ids) & set(doc.slide_ids)
-    return bool(shared) and 1 <= n <= len(src.slide_ids) and src.slide_ids[n - 1] not in shared
+    return (
+        bool(shared)
+        and 1 <= n <= len(src.slide_ids)
+        and src.slide_ids[n - 1] not in shared
+    )
 
 
-def _section_last_slides(doc: Doc, src: Doc, sections: list, editable: set | None = None) -> list:
+def _section_last_slides(
+    doc: Doc, src: Doc, sections: list, editable: set | None = None
+) -> list:
     """섹션마다 견본에서 그 섹션이 차지하는 마지막 슬라이드 번호(다른 섹션 시작 앞 장).
 
     다른 섹션은 anchor 종류(`sl:`·`h:`)와 목록 순서에 관계없이 견본 시작 장으로 셉니다 — 다음
@@ -245,7 +281,11 @@ def _section_last_slides(doc: Doc, src: Doc, sections: list, editable: set | Non
         if _slide_no(s.get("anchor")) is None or n is None:
             lasts.append(None)
             continue
-        if editable is not None and str(s.get("id")) not in editable and _first_gone(doc, src, n):
+        if (
+            editable is not None
+            and str(s.get("id")) not in editable
+            and _first_gone(doc, src, n)
+        ):
             lasts.append(0)
             continue
         after = [m for m in firsts if m is not None and m > n]
@@ -253,8 +293,9 @@ def _section_last_slides(doc: Doc, src: Doc, sections: list, editable: set | Non
     return lasts
 
 
-def _section_starts(doc: Doc, src: Doc, sections: list, loose: bool = False,
-                    editable: set | None = None) -> list:
+def _section_starts(
+    doc: Doc, src: Doc, sections: list, loose: bool = False, editable: set | None = None
+) -> list:
     """[(시작 블록 | None, 뒤로 찾았나)] — 섹션 순서대로. editable은 _section_last_slides 참고."""
     starts, prev = [], 0
     for s, last in zip(sections, _section_last_slides(doc, src, sections, editable)):
@@ -262,10 +303,19 @@ def _section_starts(doc: Doc, src: Doc, sections: list, loose: bool = False,
         forward = False
         if found is not None:
             # 글 없는 장(그림만)은 블록이 없으니 그 섹션의 다음 남은 장으로 넘어갑니다.
-            idx = next((i for i in (find_slide(doc, sn, prev) for sn in found) if i is not None), None)
+            idx = next(
+                (
+                    i
+                    for i in (find_slide(doc, sn, prev) for sn in found)
+                    if i is not None
+                ),
+                None,
+            )
         else:
             key = anchor_key(src, s.get("anchor"))
-            idx, forward = _find_para(doc, key[0], key[1], prev, loose) if key else (None, False)
+            idx, forward = (
+                _find_para(doc, key[0], key[1], prev, loose) if key else (None, False)
+            )
         starts.append((idx, forward))
         if idx is not None:
             prev = idx
@@ -276,8 +326,9 @@ def section_starts(doc: Doc, src: Doc, sections: list, loose: bool = False) -> l
     return [idx for idx, _ in _section_starts(doc, src, sections, loose)]
 
 
-def section_ranges(doc: Doc, src: Doc, sections: list, loose: bool = False,
-                   editable: set | None = None) -> dict:
+def section_ranges(
+    doc: Doc, src: Doc, sections: list, loose: bool = False, editable: set | None = None
+) -> dict:
     """{섹션 id: (시작 블록, 끝 블록) | None}과 첫 섹션 시작 블록. loose는 find_para,
     editable(갱신 모드 scope)은 _section_last_slides 참고.
 
@@ -304,7 +355,14 @@ def sections_of(profile: dict) -> list:
 
 
 def field_of(profile: dict, fid: str) -> dict | None:
-    return next((f for f in profile.get("fields") or [] if isinstance(f, dict) and f.get("id") == fid), None)
+    return next(
+        (
+            f
+            for f in profile.get("fields") or []
+            if isinstance(f, dict) and f.get("id") == fid
+        ),
+        None,
+    )
 
 
 def scope_texts(out: Doc, src: Doc, profile: dict, loc) -> tuple[list, str | None]:
@@ -315,7 +373,7 @@ def scope_texts(out: Doc, src: Doc, profile: dict, loc) -> tuple[list, str | Non
         loose = profile.get("mode") == "new"
         rng = section_ranges(out, src, sections_of(profile), loose)["ranges"].get(loc)
         if rng:
-            return [t for t, _ in search_items(out.blocks[rng[0]:rng[1]])], loc
+            return [t for t, _ in search_items(out.blocks[rng[0] : rng[1]])], loc
         return whole, None
     if FIELD_ID.fullmatch(loc):
         field = field_of(profile, loc)

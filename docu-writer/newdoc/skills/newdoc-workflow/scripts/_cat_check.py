@@ -3,11 +3,15 @@
 계약: docs/briefs/brief_newdoc.md N2 `check`. 문제마다 사람이 읽을 이유 한 줄을 돌려줍니다.
 `files=False`이면 구조만 보고, 참조 파일이 있는지는 보지 않습니다(match는 고른 항목만 따로 봄).
 """
+
 from pathlib import Path
 
 from _cat_load import FORMATS, Catalog, normalize, one_line, resolve
 
-FIXED_MODES = ("sample", "form")  # template-workflow 모드 — update는 기존 문서 고치기라 고정 견본에 없음
+FIXED_MODES = (
+    "sample",
+    "form",
+)  # template-workflow 모드 — update는 기존 문서 고치기라 고정 견본에 없음
 
 HWPX_KINDS = ("preset_map", "template_path", "pack_path")
 
@@ -31,8 +35,11 @@ def _missing(catalog: Catalog, label: str, entry: dict, keys) -> list[str]:
 
 
 def _paths_are_text(label: str, entry: dict, keys) -> list[str]:
-    return [f"{label}: {key}는 비어 있지 않은 문자열이어야 합니다"
-            for key in keys if key in entry and not _text(entry[key])]
+    return [
+        f"{label}: {key}는 비어 있지 않은 문자열이어야 합니다"
+        for key in keys
+        if key in entry and not _text(entry[key])
+    ]
 
 
 def _preset_map(label: str, value) -> list[str]:
@@ -46,7 +53,9 @@ def _preset_map(label: str, value) -> list[str]:
 def _hwpx_theme(label: str, entry: dict) -> list[str]:
     kinds = [k for k in HWPX_KINDS if k in entry]
     if len(kinds) != 1:
-        return [f"{label}: preset_map·template_path·pack_path 중 정확히 하나가 있어야 합니다({len(kinds)}개)"]
+        return [
+            f"{label}: preset_map·template_path·pack_path 중 정확히 하나가 있어야 합니다({len(kinds)}개)"
+        ]
     if kinds[0] == "preset_map":
         return _preset_map(label, entry["preset_map"])
     return _paths_are_text(label, entry, kinds)
@@ -99,14 +108,22 @@ def _fixed_entry(index: int, entry) -> list[str]:
     label = f"고정 {entry.get('id')!s}" if _text(entry.get("id")) else f"fixed[{index}]"
     out = [] if _text(entry.get("id")) else [f"{label}: id가 없습니다"]
     doc_type = entry.get("doc_type")
-    if not isinstance(doc_type, list) or not doc_type or not all(_text(d) for d in doc_type):
+    if (
+        not isinstance(doc_type, list)
+        or not doc_type
+        or not all(_text(d) for d in doc_type)
+    ):
         out.append(f"{label}: doc_type은 비어 있지 않은 문자열의 목록이어야 합니다")
     if entry.get("format") not in FORMATS:
-        out.append(f"{label}: format은 {'|'.join(FORMATS)} 중 하나여야 합니다({entry.get('format')!r})")
+        out.append(
+            f"{label}: format은 {'|'.join(FORMATS)} 중 하나여야 합니다({entry.get('format')!r})"
+        )
     if not _text(entry.get("file")):
         out.append(f"{label}: file이 없습니다")
     if "mode" in entry and entry["mode"] not in FIXED_MODES:
-        out.append(f"{label}: mode는 {'|'.join(FIXED_MODES)} 중 하나여야 합니다({entry['mode']!r})")
+        out.append(
+            f"{label}: mode는 {'|'.join(FIXED_MODES)} 중 하나여야 합니다({entry['mode']!r})"
+        )
     out.extend(_paths_are_text(label, entry, ("profile",)))
     return out
 

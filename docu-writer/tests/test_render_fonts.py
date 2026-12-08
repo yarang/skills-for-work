@@ -4,6 +4,8 @@ macOS의 LibreOffice가 headless 변환에서 시스템 글꼴을 찾지 못하�
 빈 글리프로 찍히고, pages.json 글은 멀쩡해 검사가 이를 알아채지 못했습니다.
 render.py는 이제 글꼴 폴더를 전용 프로필에 링크하고, 그래도 빈 글리프가 남으면 종료 코드 2로 멈춥니다.
 """
+
+import importlib.util
 import shutil
 import sys
 from pathlib import Path
@@ -17,9 +19,17 @@ sys.dont_write_bytecode = True
 
 import render  # noqa: E402
 
+# pymupdf는 선택 의존성입니다(manual.md 테스트 절의 --with 목록). 없으면 글리프 검사 테스트만 건너뜁니다.
+needs_pymupdf = pytest.mark.skipif(
+    importlib.util.find_spec("pymupdf") is None, reason="pymupdf 없음"
+)
+
 
 def span(font, text):
-    return {"font": font, "chars": [(ord(c), i + 1, (0, 0), (0, 0, 1, 1)) for i, c in enumerate(text)]}
+    return {
+        "font": font,
+        "chars": [(ord(c), i + 1, (0, 0), (0, 0, 1, 1)) for i, c in enumerate(text)],
+    }
 
 
 @pytest.fixture
@@ -35,11 +45,13 @@ def test_norm_font_strips_subset_prefix_and_punctuation():
     assert render.norm_font("Caladea-Regular") == "caladearegular"
 
 
+@needs_pymupdf
 def test_substituted_chars_flags_missing_glyph_in_bundled_font(bundled):
     spans = [span("BAAAAA+LinuxLibertineG", "A 한글é")]
     assert render.substituted_chars(spans, bundled) == {"LinuxLibertineG": {"한", "글"}}
 
 
+@needs_pymupdf
 def test_substituted_chars_ignores_system_fonts(bundled):
     spans = [span("CAAAAA+AppleSDGothicNeo-Regular", "한글")]
     assert render.substituted_chars(spans, bundled) == {}
@@ -62,7 +74,6 @@ def test_link_fonts_makes_directory_links(tmp_path):
     assert links[0].is_symlink() and (links[0] / "x.ttf").is_file()
 
 
-
 def test_link_fonts_twice_replaces_old_links(tmp_path):
     """리뷰 3차 L1: 같은 프로필로 다시 부르면 옛 링크를 갈아 끼웁니다(FileExistsError 없음)."""
     fonts = tmp_path / "fonts"
@@ -75,10 +86,15 @@ def test_link_fonts_twice_replaces_old_links(tmp_path):
 def test_font_family_matches_whole_family_only():
     """리뷰 3차 L1: 「DejaVuSans」는 「DejaVuSans-Bold」와 한 가족이지만 「DejaVuSansMono」와는 다릅니다."""
     fam = render.font_family
-    assert fam(render.norm_font("DejaVuSans-Bold")) == fam(render.norm_font("DejaVu Sans")) == "dejavusans"
+    assert (
+        fam(render.norm_font("DejaVuSans-Bold"))
+        == fam(render.norm_font("DejaVu Sans"))
+        == "dejavusans"
+    )
     assert fam(render.norm_font("DejaVuSansMono")) != "dejavusans"
 
 
+@needs_pymupdf
 def test_substituted_chars_ignores_other_family_with_same_prefix():
     import pymupdf
 
@@ -94,6 +110,7 @@ def test_char_kinds_counts_without_echoing_text():
 
 
 # --- agy 6번 후속 -------------------------------------------------------------------
+
 
 def test_link_fonts_drops_stale_links_when_dirs_shrink(tmp_path):
     """글꼴 폴더 목록이 줄면 옛 링크가 남아 지금 목록에 없는 폴더를 싣지 않습니다."""
@@ -155,10 +172,13 @@ def test_char_kinds_order_is_fixed():
 
 
 needs_soffice = pytest.mark.skipif(
-    not (shutil.which("soffice") or Path("/Applications/LibreOffice.app").exists()), reason="soffice 없음")
+    not (shutil.which("soffice") or Path("/Applications/LibreOffice.app").exists()),
+    reason="soffice 없음",
+)
 
 
 @needs_soffice
+@needs_pymupdf
 def test_fontless_profile_detected_or_environment_fine(samples, tmp_path, monkeypatch):
     """글꼴 링크 없이 변환했을 때 빈 글리프가 나는 환경이면 check_glyphs가 반드시 잡아야 합니다."""
     soffice = render.find_tool("soffice")
@@ -176,6 +196,7 @@ def test_fontless_profile_detected_or_environment_fine(samples, tmp_path, monkey
 
 
 @needs_soffice
+@needs_pymupdf
 def test_render_with_font_links_has_no_substituted_glyphs(samples, tmp_path):
     soffice = render.find_tool("soffice")
     pdf = render.to_pdf(samples["docx"], tmp_path, soffice)

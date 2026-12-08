@@ -4,6 +4,7 @@ DOCX·PPTX·MD 견본은 테스트마다 코드로 만들고, HWPX는 kordoc이 
 `fixtures/sample.hwpx`(최상위 hp:tbl 5개)를 씁니다. 표·문단 번호의 정답은
 여기 `EXPECTED_*`에 적어 두고 세 스크립트가 모두 이 값을 내야 합니다.
 """
+
 import copy
 import shutil
 import subprocess
@@ -32,23 +33,79 @@ def assert_no_pii(text: str, line_hint: str = "2행") -> None:
     assert PII_DIGITS not in text, text
     assert line_hint in text, text
 
+
 EXPECTED_TABLES = {
     "hwpx": [
-        {"at": "t:1", "rows": 1, "cols": 1, "first": "○○사업 추진계획(안)", "nested": 0},
+        {
+            "at": "t:1",
+            "rows": 1,
+            "cols": 1,
+            "first": "○○사업 추진계획(안)",
+            "nested": 0,
+        },
         {"at": "t:2", "rows": 1, "cols": 1, "nested": 0},
         {"at": "t:3", "rows": 1, "cols": 3, "nested": 0},
         {"at": "t:4", "rows": 1, "cols": 3, "nested": 0},
-        {"at": "t:5", "rows": 3, "cols": 3, "first": "구분", "last": "운영팀", "nested": 0},
+        {
+            "at": "t:5",
+            "rows": 3,
+            "cols": 3,
+            "first": "구분",
+            "last": "운영팀",
+            "nested": 0,
+        },
     ],
     "docx": [
-        {"at": "t:1", "rows": 3, "cols": 3, "first": "구분", "last": "120건", "nested": 0},
-        {"at": "t:2", "rows": 2, "cols": 2, "first": "단계", "last": "운영팀 담당", "nested": 1},
-        {"at": "t:3", "rows": 1, "cols": 1, "first": "요약 상자 글입니다", "last": "요약 상자 글입니다", "nested": 0},
+        {
+            "at": "t:1",
+            "rows": 3,
+            "cols": 3,
+            "first": "구분",
+            "last": "120건",
+            "nested": 0,
+        },
+        {
+            "at": "t:2",
+            "rows": 2,
+            "cols": 2,
+            "first": "단계",
+            "last": "운영팀 담당",
+            "nested": 1,
+        },
+        {
+            "at": "t:3",
+            "rows": 1,
+            "cols": 1,
+            "first": "요약 상자 글입니다",
+            "last": "요약 상자 글입니다",
+            "nested": 0,
+        },
     ],
     "pptx": [
-        {"at": "t:1", "slide": 2, "rows": 3, "cols": 3, "first": "구분", "last": "운영팀"},
-        {"at": "t:2", "slide": 3, "rows": 2, "cols": 2, "first": "항목", "last": "50건"},
-        {"at": "t:3", "slide": 3, "rows": 2, "cols": 2, "first": "그룹 표", "last": "끝칸"},
+        {
+            "at": "t:1",
+            "slide": 2,
+            "rows": 3,
+            "cols": 3,
+            "first": "구분",
+            "last": "운영팀",
+        },
+        {
+            "at": "t:2",
+            "slide": 3,
+            "rows": 2,
+            "cols": 2,
+            "first": "항목",
+            "last": "50건",
+        },
+        {
+            "at": "t:3",
+            "slide": 3,
+            "rows": 2,
+            "cols": 2,
+            "first": "그룹 표",
+            "last": "끝칸",
+        },
     ],
     "md": [
         {"at": "t:1", "rows": 3, "cols": 3, "first": "구분", "last": "운영팀"},
@@ -58,7 +115,9 @@ EXPECTED_TABLES = {
 
 
 def run(cmd, **kw):
-    return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, timeout=300, **kw)
+    return subprocess.run(
+        [str(c) for c in cmd], capture_output=True, text=True, timeout=300, **kw
+    )
 
 
 def uv(script, *args, **kw):
@@ -68,6 +127,7 @@ def uv(script, *args, **kw):
 
 
 # --- DOCX ------------------------------------------------------------------------
+
 
 def build_docx(path: Path) -> dict:
     """본문: 제목, 제목1, 본문, 빈 문단, 표1, 제목1, 목록, 표2(안에 표), 표3(틀 표).
@@ -83,7 +143,9 @@ def build_docx(path: Path) -> dict:
     doc.add_paragraph(BODY_SENTENCE)
     doc.add_paragraph("")
     t1 = doc.add_table(rows=3, cols=3)
-    for r, row in enumerate([["구분", "기간", "담당"], ["준비", "1월", "기획팀"], ["합계", "120건", ""]]):
+    for r, row in enumerate(
+        [["구분", "기간", "담당"], ["준비", "1월", "기획팀"], ["합계", "120건", ""]]
+    ):
         for c, text in enumerate(row):
             t1.cell(r, c).text = text
     doc.add_paragraph("2. 추진 일정", style="Heading 1")
@@ -98,10 +160,13 @@ def build_docx(path: Path) -> dict:
     t3 = doc.add_table(rows=1, cols=1)
     t3.cell(0, 0).text = "요약 상자 글입니다"
     header = doc.sections[0].header
-    header.add_table(rows=1, cols=1, width=doc.sections[0].page_width // 2).cell(0, 0).text = "머리글 표"
+    header.add_table(rows=1, cols=1, width=doc.sections[0].page_width // 2).cell(
+        0, 0
+    ).text = "머리글 표"
     doc.save(path)
 
     from docx.oxml.ns import qn
+
     body = Document(path).element.body
     paras = [p for p in body.iterchildren(qn("w:p"))]
     answer = {}
@@ -112,6 +177,7 @@ def build_docx(path: Path) -> dict:
 
 
 # --- PPTX ------------------------------------------------------------------------
+
 
 def build_pptx(path: Path) -> None:
     """슬라이드1 제목, 슬라이드2 본문+표, 슬라이드3 표 하나와 그룹 안 표 하나."""
@@ -131,18 +197,34 @@ def build_pptx(path: Path) -> None:
     p.text = "시행 단계는 2~6월에 운영팀이 맡는다"
     p.level = 1
     t = s2.shapes.add_table(3, 3, Inches(1), Inches(4), Inches(6), Inches(1.5)).table
-    for r, row in enumerate([["구분", "기간", "담당"], ["준비", "1월", "기획팀"], ["시행", "2~6월", "운영팀"]]):
+    for r, row in enumerate(
+        [
+            ["구분", "기간", "담당"],
+            ["준비", "1월", "기획팀"],
+            ["시행", "2~6월", "운영팀"],
+        ]
+    ):
         for c, text in enumerate(row):
             t.cell(r, c).text = text
 
     s3 = prs.slides.add_slide(prs.slide_layouts[5])
     s3.shapes.title.text = "실적"
     ta = s3.shapes.add_table(2, 2, Inches(1), Inches(2), Inches(3), Inches(1)).table
-    for (r, c), text in {(0, 0): "항목", (0, 1): "값", (1, 0): "신청", (1, 1): "50건"}.items():
+    for (r, c), text in {
+        (0, 0): "항목",
+        (0, 1): "값",
+        (1, 0): "신청",
+        (1, 1): "50건",
+    }.items():
         ta.cell(r, c).text = text
     group = s3.shapes.add_group_shape()
     gf = s3.shapes.add_table(2, 2, Inches(5), Inches(2), Inches(3), Inches(1))
-    for (r, c), text in {(0, 0): "그룹 표", (0, 1): "열", (1, 0): "행", (1, 1): "끝칸"}.items():
+    for (r, c), text in {
+        (0, 0): "그룹 표",
+        (0, 1): "열",
+        (1, 0): "행",
+        (1, 1): "끝칸",
+    }.items():
         gf.table.cell(r, c).text = text
     group._element.append(copy.deepcopy(gf._element))
     gf._element.getparent().remove(gf._element)

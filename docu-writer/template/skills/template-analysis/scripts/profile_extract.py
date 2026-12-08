@@ -19,6 +19,7 @@
 종료 코드: 0 성공, 1 check 실패 항목 있음, 2 사용법·형식·파일 오류(--out이 이미 있음 포함).
 견본은 읽기만 하고, 오류가 나면 아무 파일도 쓰지 않습니다.
 """
+
 import argparse
 import sys
 from pathlib import Path
@@ -27,22 +28,34 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from _pe_common import (UsageError, detect_format, dump_yaml, format_module, sha256_of,  # noqa: E402
-                        yaml_error_brief)
+from _pe_common import (
+    UsageError,
+    detect_format,
+    dump_yaml,
+    format_module,
+    sha256_of,  # noqa: E402
+    yaml_error_brief,
+)
 
 PROFILE_FORMATS = ("docx", "pptx", "md")
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="profile_extract.py", description="견본 분석 도구")
+    parser = argparse.ArgumentParser(
+        prog="profile_extract.py", description="견본 분석 도구"
+    )
     sub = parser.add_subparsers(dest="command", required=True)
     p_tables = sub.add_parser("tables", help="최상위 표 목록 (YAML, 표준 출력)")
     p_tables.add_argument("sample", type=Path)
     p_profile = sub.add_parser("profile", help="프로파일 초안 (DOCX·PPTX·MD)")
     p_profile.add_argument("sample", type=Path)
-    p_profile.add_argument("--mode", required=True, choices=["sample", "form", "update"])
+    p_profile.add_argument(
+        "--mode", required=True, choices=["sample", "form", "update"]
+    )
     p_profile.add_argument("--out", required=True, type=Path)
-    p_check = sub.add_parser("check", help="프로파일 점검 (mode: new는 --source·--tables 없이)")
+    p_check = sub.add_parser(
+        "check", help="프로파일 점검 (mode: new는 --source·--tables 없이)"
+    )
     p_check.add_argument("profile", type=Path)
     p_check.add_argument("--source", type=Path, help="견본 (mode: new가 아니면 필수)")
     p_check.add_argument("--tables", type=Path)
@@ -72,14 +85,22 @@ def assemble_profile(sample: Path, fmt: str, mode: str, parts: dict) -> dict:
         "fields": parts["fields"],
         "design": parts["design"],
         "sample_text": [],
-        "sample_text_candidates": drop_field_labels(parts["candidates"], parts["fields"]),
+        "sample_text_candidates": drop_field_labels(
+            parts["candidates"], parts["fields"]
+        ),
         "objects": parts["objects"],
         "warnings": list(parts["warnings"]),
     }
-    profile["warnings"].append("sample_text: analyst가 sample_text_candidates에서 골라 채움")
+    profile["warnings"].append(
+        "sample_text: analyst가 sample_text_candidates에서 골라 채움"
+    )
     unlabeled = sum(1 for f in parts["fields"] if not str(f.get("label") or "").strip())
-    if unlabeled:  # check는 빈 label을 실패로 봄 — writer가 칸에 무엇을 넣을지 알 수 없기 때문
-        profile["warnings"].append(f"fields: 이름표를 못 찾은 칸 {unlabeled}개 — analyst가 주변 글을 보고 label을 채움")
+    if (
+        unlabeled
+    ):  # check는 빈 label을 실패로 봄 — writer가 칸에 무엇을 넣을지 알 수 없기 때문
+        profile["warnings"].append(
+            f"fields: 이름표를 못 찾은 칸 {unlabeled}개 — analyst가 주변 글을 보고 label을 채움"
+        )
     if mode == "update":
         profile["warnings"].append("update: 갱신 요청은 analyst가 채움")
     return profile
@@ -110,8 +131,12 @@ def profile_mode(path: Path):
         prof = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (yaml.YAMLError, UnicodeDecodeError) as exc:
         raise UsageError(f"프로파일 YAML 오류: {yaml_error_brief(exc)}") from exc
-    except OSError as exc:  # 권한 없음·읽는 중 사라짐 — 추적 대신 사용 오류(2) (리뷰 3차 L2)
-        raise UsageError(f"프로파일을 읽지 못함: {exc.strerror or type(exc).__name__}") from exc
+    except (
+        OSError
+    ) as exc:  # 권한 없음·읽는 중 사라짐 — 추적 대신 사용 오류(2) (리뷰 3차 L2)
+        raise UsageError(
+            f"프로파일을 읽지 못함: {exc.strerror or type(exc).__name__}"
+        ) from exc
     return (prof.get("mode"), prof) if isinstance(prof, dict) else (None, None)
 
 
@@ -120,12 +145,16 @@ def check_fails(args) -> list:
     mode, prof = profile_mode(args.profile)
     if mode == "new":
         if args.source is not None or args.tables is not None:
-            raise UsageError("mode: new 프로파일에는 --source·--tables를 주지 않음 (견본 없음)")
+            raise UsageError(
+                "mode: new 프로파일에는 --source·--tables를 주지 않음 (견본 없음)"
+            )
         from _pe_check_new import run_check_new
 
         return run_check_new(prof)
     if args.source is None and prof is None:
-        raise UsageError(f"프로파일이 YAML 사전으로 읽히지 않아 mode를 알 수 없음: {args.profile}")
+        raise UsageError(
+            f"프로파일이 YAML 사전으로 읽히지 않아 mode를 알 수 없음: {args.profile}"
+        )
     if args.source is None:
         raise UsageError("--source가 필요함 (mode: new가 아닌 프로파일)")
     from _pe_check import run_check

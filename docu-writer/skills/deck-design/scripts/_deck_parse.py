@@ -36,6 +36,7 @@ RENDER_SCRIPT = Path(__file__).resolve().parent / "render_svgs.sh"
 
 # ── config ─────────────────────────────────────────────────────
 
+
 @dataclass
 class Config:
     png_remap: dict[str, str] = field(default_factory=dict)
@@ -59,7 +60,8 @@ def load_config(path: Path) -> Config:
     for key in ("png_remap", "badge_colors", "colors"):
         value = getattr(cfg, key)
         if not isinstance(value, dict) or not all(
-                isinstance(k, str) and isinstance(v, str) for k, v in value.items()):
+            isinstance(k, str) and isinstance(v, str) for k, v in value.items()
+        ):
             raise ValueError(f"config의 {key}는 글자→글자 사전이어야 합니다")
     if not isinstance(cfg.skip_marker, str) or not cfg.skip_marker.strip():
         raise ValueError("config의 skip_marker는 비지 않은 문자열이어야 합니다")
@@ -67,13 +69,17 @@ def load_config(path: Path) -> Config:
         value = getattr(cfg, key)
         if value is None:
             continue
-        if not isinstance(value, list) or not value or not all(
-                isinstance(v, str) and v for v in value):
+        if (
+            not isinstance(value, list)
+            or not value
+            or not all(isinstance(v, str) and v for v in value)
+        ):
             raise ValueError(f"config의 {key}는 비지 않은 문자열 목록이어야 합니다")
     return cfg
 
 
 # ── 자산(아이콘·일러스트·다이어그램 PNG) ───────────────────────
+
 
 @dataclass
 class Assets:
@@ -116,6 +122,7 @@ def png_size(path: Path) -> tuple[int, int]:
 
 # ── 마크다운 모델 ──────────────────────────────────────────────
 
+
 @dataclass
 class MdTable:
     header: list[str]
@@ -152,12 +159,13 @@ class Doc:
 
 # ── 파서 ───────────────────────────────────────────────────────
 
+
 class FenceTracker:
     """```/~~~ 코드 펜스 상태. 펜스 줄과 펜스 안 줄은 구조 해석에서 뺀다."""
 
     def __init__(self):
-        self.marker = ""   # 여는 마커 문자("`" 또는 "~")
-        self.length = 0    # 여는 마커 길이
+        self.marker = ""  # 여는 마커 문자("`" 또는 "~")
+        self.length = 0  # 여는 마커 길이
 
     def is_open(self) -> bool:
         return self.length > 0
@@ -166,8 +174,12 @@ class FenceTracker:
         """줄 하나를 먹여, 펜스 몸통(건너뛸 줄)이면 True를 돌려준다."""
         m = FENCE.match(line.strip())
         if self.is_open():
-            if (m and m.group(1)[0] == self.marker and len(m.group(1)) >= self.length
-                    and not m.group(2).strip()):
+            if (
+                m
+                and m.group(1)[0] == self.marker
+                and len(m.group(1)) >= self.length
+                and not m.group(2).strip()
+            ):
                 self.marker, self.length = "", 0  # 닫는 펜스
             return True
         if m:  # 여는 펜스(뒤에 정보 문자열이 붙어도 연다)
@@ -186,11 +198,15 @@ def take_visual(lines: list[str], i: int, where: str) -> tuple[dict, int]:
     while "-->" not in buf[-1]:
         j += 1
         if j >= len(lines):
-            raise ValueError(f"[{where}] visual 주석이 닫히지 않았습니다('-->'가 없습니다)")
+            raise ValueError(
+                f"[{where}] visual 주석이 닫히지 않았습니다('-->'가 없습니다)"
+            )
         buf.append(lines[j])
     body = "\n".join(buf)
     m = VISUAL_START.search(body)
-    return parse_visual(body[m.end():body.index("-->", m.end())].strip(), where), j + 1
+    return parse_visual(
+        body[m.end() : body.index("-->", m.end())].strip(), where
+    ), j + 1
 
 
 def parse_visual(payload: str, where: str) -> dict:
@@ -272,8 +288,9 @@ def parse_sections(lines: list[str], config: Config) -> list[MdSection]:
             current.slides.append(MdSlide(title=m.group(1).strip()))
             i += 1
             continue
-        feed_line(current.slides[-1] if current.slides else implicit_slide(current),
-                  line)
+        feed_line(
+            current.slides[-1] if current.slides else implicit_slide(current), line
+        )
         i += 1
     for section in sections:
         for slide in section.slides:
@@ -293,7 +310,7 @@ def feed_line(slide: MdSlide, line: str) -> None:
     if not stripped or stripped == "---":
         return
     if stripped.startswith(NOTE_PREFIX):
-        slide.notes.append(stripped[len(NOTE_PREFIX):].strip())
+        slide.notes.append(stripped[len(NOTE_PREFIX) :].strip())
     elif stripped.startswith((">", "<!--")):
         return  # 그 외 인용 줄·HTML 주석은 본문에서 무시
     elif stripped.startswith("- "):

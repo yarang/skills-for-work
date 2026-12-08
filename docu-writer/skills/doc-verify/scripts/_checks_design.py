@@ -2,6 +2,7 @@
 
 계약: skills/doc-verify/SKILL.md 「검사 항목」·「검사 세부」.
 """
+
 import math
 import re
 from collections import Counter
@@ -11,9 +12,17 @@ from _readers import Para, all_paras, first_last, nows
 
 SYMBOLS = set("□■◇◆○ㅇᄋ◦●-–•·※▶☞")
 SYMBOL_ALIAS = {"ㅇ": "○", "ᄋ": "○", "◦": "○", "·": "•"}
-YEAR = re.compile(r"\d{4}\.")  # 「2026. 11. 12.」·「2026.11.12.」 — 날짜의 연도는 번호가 아님 (종단 시험 F10)
+YEAR = re.compile(
+    r"\d{4}\."
+)  # 「2026. 11. 12.」·「2026.11.12.」 — 날짜의 연도는 번호가 아님 (종단 시험 F10)
 HANGUL = "가나다라마바사아자차카타파하"  # 한글 번호 차례 — _locate.CHAPTER·_pe_common.MARKER_RE와 같은 집합
-CORP = {"(주)", "(사)", "(유)", "(재)", "(합)"}  # 법인 약칭은 번호가 아님 (리뷰 3차 M13)
+CORP = {
+    "(주)",
+    "(사)",
+    "(유)",
+    "(재)",
+    "(합)",
+}  # 법인 약칭은 번호가 아님 (리뷰 3차 M13)
 SHAPES = [
     (re.compile(r"\d+(\.\d+)+\.?"), "1.1"),
     (re.compile(r"\d+\."), "1."),
@@ -33,21 +42,30 @@ def _hwpx_new_ids(ctx: Ctx) -> list:
     """결과 HWPX가 견본에 없던 글자·문단 모양 id를 쓰면 그 목록."""
     src_c, src_p = ctx.src.ids or (set(), set())
     out_c, out_p = ctx.out.ids or (set(), set())
-    new = [f"charPr {i}" for i in sorted(out_c - src_c)] + [f"paraPr {i}" for i in sorted(out_p - src_p)]
+    new = [f"charPr {i}" for i in sorted(out_c - src_c)] + [
+        f"paraPr {i}" for i in sorted(out_p - src_p)
+    ]
     return new
 
 
 def _hwpx_ids_check(ctx: Ctx, cid: str) -> dict:
     if ctx.mode == "new":
         # 견본 모양 id가 없으면 모든 id가 「새 id」가 되어 늘 fail입니다 — 읽을 수 없는 항목으로 skip.
-        return entry(cid, "skip", "신규 모드 — 견본이 없어 HWPX 글자·문단 모양 id를 비교할 수 없음")
+        return entry(
+            cid,
+            "skip",
+            "신규 모드 — 견본이 없어 HWPX 글자·문단 모양 id를 비교할 수 없음",
+        )
     new = _hwpx_new_ids(ctx)
     if new:
-        return entry(cid, "fail", f"견본에 없는 모양 id {len(new)}개: {brief(new)}", new)
+        return entry(
+            cid, "fail", f"견본에 없는 모양 id {len(new)}개: {brief(new)}", new
+        )
     return entry(cid, "pass", "견본에 있는 글자·문단 모양 id만 씀")
 
 
 # --- R4 제목 ---------------------------------------------------------------------
+
 
 def _heading_styles(ctx: Ctx) -> dict:
     """{제목 키: {eff 튜플: [loc]}} — 글이 있는 run만."""
@@ -62,17 +80,39 @@ def _heading_styles(ctx: Ctx) -> dict:
 
 
 # 분석자가 값을 못 정했을 때 적는 글 — 서체 이름이 아니므로 비교하지 않습니다(SKILL.md R5, agy 6번 후속).
-UNKNOWN = {"확인못함", "확인못했음", "미확인", "모름", "없음", "알수없음", "unknown", "n/a", "na",
-           "none", "null", "tbd", "-", "?"}
+UNKNOWN = {
+    "확인못함",
+    "확인못했음",
+    "미확인",
+    "모름",
+    "없음",
+    "알수없음",
+    "unknown",
+    "n/a",
+    "na",
+    "none",
+    "null",
+    "tbd",
+    "-",
+    "?",
+}
 
 
 def _usable(name: str, want) -> bool:
     """토큰 값이 비교에 쓸 수 있는 꼴인지. null·빈 글·「확인 못 함」·꼴이 틀린 값은 비교하지 않은 것으로 칩니다."""
     if name == "font":
-        return isinstance(want, str) and bool(want.strip()) and nows(want).lower() not in UNKNOWN
+        return (
+            isinstance(want, str)
+            and bool(want.strip())
+            and nows(want).lower() not in UNKNOWN
+        )
     if name == "pt":
-        return (isinstance(want, (int, float)) and not isinstance(want, bool)
-                and math.isfinite(want) and want > 0)
+        return (
+            isinstance(want, (int, float))
+            and not isinstance(want, bool)
+            and math.isfinite(want)
+            and want > 0
+        )
     return isinstance(want, bool)
 
 
@@ -114,7 +154,9 @@ def check_r4(ctx: Ctx) -> dict:
         token = types.get(key) if isinstance(types.get(key), dict) else None
         for eff, where in effs.items() if token else []:
             bad, did = _token_mismatch(key, eff, token)
-            compared = compared or did  # 값이 빈 토큰({font: null})·모르는 키만 있으면 비교한 것이 아님 (M8)
+            compared = (
+                compared or did
+            )  # 값이 빈 토큰({font: null})·모르는 키만 있으면 비교한 것이 아님 (M8)
             if bad:
                 problems.append(bad)
                 locs.extend(where)
@@ -122,11 +164,14 @@ def check_r4(ctx: Ctx) -> dict:
         return entry("r4_headings", "fail", brief(problems, 5), _unique(locs))
     if ctx.mode == "new" and not compared:
         # 신규 모드는 견본이 없어 섞임 검사만으로 통과라 말할 근거가 없음 (SKILL.md 「신규 모드」 빈 토큰)
-        return entry("r4_headings", "skip", "비교할 토큰 없음 (design.type에 제목 토큰 없음)")
+        return entry(
+            "r4_headings", "skip", "비교할 토큰 없음 (design.type에 제목 토큰 없음)"
+        )
     return entry("r4_headings", "pass", f"제목 {len(groups)}종 서식 한 가지씩")
 
 
 # --- R5 토큰 ---------------------------------------------------------------------
+
 
 def _color(value) -> str | None:
     if not isinstance(value, str) or not value.strip():
@@ -138,11 +183,17 @@ def _color(value) -> str | None:
 
 def _token_sets(design: dict) -> tuple[set, set, set]:
     types = design.get("type") or {}
-    tokens = [t for t in types.values() if isinstance(t, dict)] if isinstance(types, dict) else []
+    tokens = (
+        [t for t in types.values() if isinstance(t, dict)]
+        if isinstance(types, dict)
+        else []
+    )
     fonts = {nows(t["font"]) for t in tokens if _usable("font", t.get("font"))}
     pts = {float(t["pt"]) for t in tokens if _usable("pt", t.get("pt"))}
     raw = design.get("color") or {}
-    values = raw.values() if isinstance(raw, dict) else raw if isinstance(raw, list) else []
+    values = (
+        raw.values() if isinstance(raw, dict) else raw if isinstance(raw, list) else []
+    )
     colors = {c for c in (_color(v) for v in values) if c}
     return fonts, pts, colors
 
@@ -174,7 +225,11 @@ def check_r5(ctx: Ctx) -> dict:
     allowed = [str(s) for s in design.get("styles_allowed") or []]
     tokens = _token_sets(design)
     if not allowed and not any(tokens):
-        return entry("r5_tokens", "skip", "비교할 토큰 없음 (styles_allowed·design.type·design.color 비어 있음)")
+        return entry(
+            "r5_tokens",
+            "skip",
+            "비교할 토큰 없음 (styles_allowed·design.type·design.color 비어 있음)",
+        )
     problems, locs = [], []
     if allowed:
         for name, loc in ctx.out.styles:
@@ -186,11 +241,17 @@ def check_r5(ctx: Ctx) -> dict:
     locs += run_locs
     if problems:
         uniq = _unique(problems)
-        return entry("r5_tokens", "fail", f"토큰 밖 {len(problems)}건: {brief(uniq)}", _unique(locs))
+        return entry(
+            "r5_tokens",
+            "fail",
+            f"토큰 밖 {len(problems)}건: {brief(uniq)}",
+            _unique(locs),
+        )
     return entry("r5_tokens", "pass", "스타일·서체·크기·색이 토큰 안")
 
 
 # --- R6 번호 ---------------------------------------------------------------------
+
 
 def shape_of(token: str) -> str | None:
     """번호·부호 토큰의 모양. 번호가 아니면 None."""
@@ -210,7 +271,10 @@ def _marker(p: Para) -> str | None:
 
 
 def check_r6(ctx: Ctx) -> dict:
-    numbering = [str(n).strip() for n in (ctx.profile.get("structure") or {}).get("numbering") or []]
+    numbering = [
+        str(n).strip()
+        for n in (ctx.profile.get("structure") or {}).get("numbering") or []
+    ]
     allowed = {shape_of(n) or n for n in numbering if n}
     by_level: dict = {}
     problems, locs = [], []
@@ -230,13 +294,17 @@ def check_r6(ctx: Ctx) -> dict:
         return entry("r6_numbering", "fail", brief(_unique(problems), 5), _unique(locs))
     if allowed and not by_level:
         # 자동 번호(DOCX numPr)·HWPX 프리셋 부호는 문단 속성이라 글에 나타나지 않습니다 — 통과로 볼 근거가 없음
-        return entry("r6_numbering", "skip",
-                     "글에 줄 머리 부호 없음 — 자동 번호·문단 번호 속성이면 글에 나타나지 않으므로 렌더로 확인 (⑦ 리뷰어 확인)")
+        return entry(
+            "r6_numbering",
+            "skip",
+            "글에 줄 머리 부호 없음 — 자동 번호·문단 번호 속성이면 글에 나타나지 않으므로 렌더로 확인 (⑦ 리뷰어 확인)",
+        )
     used = sorted({s for c in by_level.values() for s in c})
     return entry("r6_numbering", "pass", f"부호 {', '.join(used) or '없음'}")
 
 
 # --- 표 머리행 -------------------------------------------------------------------
+
 
 def check_table_header(ctx: Ctx) -> dict:
     if ctx.out.fmt == "md":
@@ -249,12 +317,16 @@ def check_table_header(ctx: Ctx) -> dict:
         return entry("table_header", "pass", f"표 {len(tables)}개 머리행 서식 같음")
     common = sigs.most_common(1)[0][0]
     odd = [t.at for t in tables if t.header != common]
-    return entry("table_header", "fail", f"머리행 서식 {len(sigs)}가지: {brief(odd)}가 다름", odd)
+    return entry(
+        "table_header", "fail", f"머리행 서식 {len(sigs)}가지: {brief(odd)}가 다름", odd
+    )
 
 
 # --- R1 표 쪽 나뉨 ----------------------------------------------------------------
 
-FALLBACK = set("○●◦□■◇◆※▶☞·•")  # LibreOffice가 대체 글꼴로 그려 쪽 글 순서를 흩뜨리는 기호
+FALLBACK = set(
+    "○●◦□■◇◆※▶☞·•"
+)  # LibreOffice가 대체 글꼴로 그려 쪽 글 순서를 흩뜨리는 기호
 _FALLBACK_RUN = re.compile("[" + re.escape("".join(sorted(FALLBACK))) + "]+")
 
 
@@ -276,12 +348,22 @@ def _on_page(page: str, cell: str, loose: bool = False) -> bool:
 
 
 def _first_page(pages: list, cell: str, start: int, loose: bool = False) -> int | None:
-    return next((i for i in range(start, len(pages)) if _on_page(pages[i], cell, loose)), None)
+    return next(
+        (i for i in range(start, len(pages)) if _on_page(pages[i], cell, loose)), None
+    )
 
 
-def _locate_table(pages: list, first: str, last: str, cursor: int, loose: bool) -> tuple:
-    both = next((i for i in range(cursor, len(pages))
-                 if _on_page(pages[i], first, loose) and _on_page(pages[i], last, loose)), None)
+def _locate_table(
+    pages: list, first: str, last: str, cursor: int, loose: bool
+) -> tuple:
+    both = next(
+        (
+            i
+            for i in range(cursor, len(pages))
+            if _on_page(pages[i], first, loose) and _on_page(pages[i], last, loose)
+        ),
+        None,
+    )
     if both is not None:
         return both, both, both
     pf = _first_page(pages, first, cursor, loose)
@@ -293,7 +375,9 @@ def _locate_table(pages: list, first: str, last: str, cursor: int, loose: bool) 
     return pf, pl, pl if pl is not None else pf
 
 
-def _table_pages(pages: list, first: str, last: str, cursor: int) -> tuple[int | None, int | None, int]:
+def _table_pages(
+    pages: list, first: str, last: str, cursor: int
+) -> tuple[int | None, int | None, int]:
     """(첫 칸 쪽, 끝 칸 쪽, 다음 커서). 한 쪽에 다 있으면 두 쪽 번호가 같습니다.
 
     pages는 공백을 없앤 쪽 글, first·last는 칸 글 그대로입니다. 글 그대로 먼저 찾고,
@@ -314,7 +398,11 @@ def check_r1(ctx: Ctx) -> dict:
     if ctx.out.fmt == "md":
         return entry("r1_tables", "skip", "MD는 쪽이 없음")
     if ctx.pages_dir is None or not ctx.pages:
-        return entry("r1_tables", "skip", "렌더 없음 (--pages-dir 없음)" if ctx.pages_dir is None else "쪽별 글 없음")
+        return entry(
+            "r1_tables",
+            "skip",
+            "렌더 없음 (--pages-dir 없음)" if ctx.pages_dir is None else "쪽별 글 없음",
+        )
     pages = [nows(t) for t in ctx.pages]
     suspects, locs, notes, cursor, seen = [], [], [], 0, 0
     for table in ctx.out.tables:
@@ -328,7 +416,9 @@ def check_r1(ctx: Ctx) -> dict:
             continue
         seen += 1
         if pf != pl:
-            suspects.append(f"표 {table.at} 첫 칸 {pf + 1}쪽, 끝 칸 {pl + 1}쪽")  # 칸 글은 보고하지 않음(H2)
+            suspects.append(
+                f"표 {table.at} 첫 칸 {pf + 1}쪽, 끝 칸 {pl + 1}쪽"
+            )  # 칸 글은 보고하지 않음(H2)
             locs.append(table.at)
     if suspects:
         return entry("r1_tables", "warn", "; ".join(suspects + notes), locs)
@@ -339,13 +429,25 @@ def check_r1(ctx: Ctx) -> dict:
 
 # --- rewrite ---------------------------------------------------------------------
 
+
 def check_rewrite(ctx: Ctx) -> dict:
     if ctx.out.fmt != "hwpx":
         return entry("rewrite", "skip", f"{ctx.out.fmt.upper()}는 대체본이 없음")
     out = ctx.output
-    found = [p for p in (out.with_name(out.name + ".rewrite.hwpx"), out.with_name(out.stem + ".rewrite.hwpx"))
-             if p.exists()]
+    found = [
+        p
+        for p in (
+            out.with_name(out.name + ".rewrite.hwpx"),
+            out.with_name(out.stem + ".rewrite.hwpx"),
+        )
+        if p.exists()
+    ]
     if found:
         names = ", ".join(p.name for p in _unique(found))
-        return entry("rewrite", "fail", f"대체본 {names} 있음 — 제자리 반영 못 한 편집이 남음", [str(p) for p in found])
+        return entry(
+            "rewrite",
+            "fail",
+            f"대체본 {names} 있음 — 제자리 반영 못 한 편집이 남음",
+            [str(p) for p in found],
+        )
     return entry("rewrite", "pass", "대체본(.rewrite.hwpx) 없음")

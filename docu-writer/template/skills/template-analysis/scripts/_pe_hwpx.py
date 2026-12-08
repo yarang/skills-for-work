@@ -1,4 +1,5 @@
 """HWPX: zip 안 Contents/section*.xml을 lxml로 직접 읽음 (표 목록·anchor 대상 문단)."""
+
 import re
 import zipfile
 from pathlib import Path
@@ -20,7 +21,9 @@ def section_roots(path: Path):
     """section0.xml, section1.xml … 숫자 순서로 루트 요소를 냄."""
     try:
         with zipfile.ZipFile(path) as zf:
-            names = [n for n in zf.namelist() if re.fullmatch(r"Contents/section\d+\.xml", n)]
+            names = [
+                n for n in zf.namelist() if re.fullmatch(r"Contents/section\d+\.xml", n)
+            ]
             names.sort(key=lambda n: int(re.search(r"(\d+)\.xml$", n).group(1)))
             blobs = [zf.read(n) for n in names]
     except (zipfile.BadZipFile, OSError) as exc:
@@ -46,7 +49,9 @@ def t_text(t) -> str:
 
 def para_text(p) -> str:
     """문단에 직접 속한 run의 hp:t 글만 이어 붙임 (안에 든 표·글상자 글은 뺌)."""
-    return "".join(t_text(t) for run in p.iterchildren(q("run")) for t in run.iterchildren(q("t")))
+    return "".join(
+        t_text(t) for run in p.iterchildren(q("run")) for t in run.iterchildren(q("t"))
+    )
 
 
 def top_level_tables(root):
@@ -60,7 +65,9 @@ def top_level_tables(root):
 
 
 def tc_text(tc) -> str:
-    paras = [p for sub in tc.iterchildren(q("subList")) for p in sub.iterchildren(q("p"))]
+    paras = [
+        p for sub in tc.iterchildren(q("subList")) for p in sub.iterchildren(q("p"))
+    ]
     return cell_text(para_text(p) for p in paras)
 
 

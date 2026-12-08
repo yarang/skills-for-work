@@ -1,4 +1,5 @@
 """profile_extract.py 공용 도구: 오류, 형식 판별, 글 정리, YAML 출력."""
+
 import hashlib
 import importlib
 import re
@@ -7,7 +8,13 @@ from pathlib import Path
 
 import yaml
 
-FORMATS = {".hwpx": "hwpx", ".docx": "docx", ".pptx": "pptx", ".md": "md", ".markdown": "md"}
+FORMATS = {
+    ".hwpx": "hwpx",
+    ".docx": "docx",
+    ".pptx": "pptx",
+    ".md": "md",
+    ".markdown": "md",
+}
 CELL_LIMIT = 40
 CANDIDATE_LIMIT = 40
 MIN_SAMPLE_LEN = 6
@@ -20,7 +27,13 @@ MARKER_RE = re.compile(
     r"^(?:[□■◇◆○ㅇᄋ◦●\-–•·※▶☞]|(?!\d{4}\.)(?:\d+(?:\.\d+)+\.?|\d+[.)])|\(\d+\)|[①-⑳]"
     r"|[가나다라마바사아자차카타파하][.)]|\([가나다라마바사아자차카타파하]\)|[A-Za-z][.)]|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+\.?)$"
 )
-CORP = {"(주)", "(사)", "(유)", "(재)", "(합)"}  # 법인 약칭은 번호가 아님 — doc-verify _checks_design.CORP와 같음
+CORP = {
+    "(주)",
+    "(사)",
+    "(유)",
+    "(재)",
+    "(합)",
+}  # 법인 약칭은 번호가 아님 — doc-verify _checks_design.CORP와 같음
 
 
 class UsageError(Exception):
@@ -42,8 +55,8 @@ def detect_format(path: Path) -> str:
 # 압축 폭탄 방지: 선언된 압축 해제 크기를 먼저 봅니다. zipfile은 항목을 읽을 때
 # 선언 크기를 넘겨 풀지 않으므로(ZipExtFile), 선언 크기 검사로 상한이 지켜집니다.
 ZIP_MAX_ENTRIES = 20_000
-ZIP_MAX_TOTAL = 1 << 30          # 압축을 푼 전체 크기 1 GiB
-ZIP_MAX_RATIO = 200              # 10 MiB를 넘는 항목의 압축률 상한
+ZIP_MAX_TOTAL = 1 << 30  # 압축을 푼 전체 크기 1 GiB
+ZIP_MAX_RATIO = 200  # 10 MiB를 넘는 항목의 압축률 상한
 
 
 def zip_problem(path) -> str | None:
@@ -52,14 +65,16 @@ def zip_problem(path) -> str | None:
         with zipfile.ZipFile(path) as zf:
             infos = zf.infolist()
     except (zipfile.BadZipFile, OSError):
-        return None              # 열 수 없는 파일은 형식별 로더가 원래 오류로 보고합니다
+        return None  # 열 수 없는 파일은 형식별 로더가 원래 오류로 보고합니다
     if len(infos) > ZIP_MAX_ENTRIES:
         return f"zip 항목이 너무 많습니다 ({len(infos)}개 > {ZIP_MAX_ENTRIES})"
     total = sum(i.file_size for i in infos)
     if total > ZIP_MAX_TOTAL:
         return f"압축을 푼 크기가 너무 큽니다 ({total} 바이트 > {ZIP_MAX_TOTAL})"
     for i in infos:
-        if i.file_size > 10 << 20 and i.file_size > ZIP_MAX_RATIO * max(i.compress_size, 1):
+        if i.file_size > 10 << 20 and i.file_size > ZIP_MAX_RATIO * max(
+            i.compress_size, 1
+        ):
             return f"압축률이 비정상입니다: {i.filename}"
     return None
 
@@ -190,8 +205,12 @@ def emu_to_mm(emu) -> float:
 
 def paper_size(width_mm: float, height_mm: float) -> str:
     short, long_ = sorted((width_mm, height_mm))
-    for name, (w, h) in {"A4": (210, 297), "A3": (297, 420), "B5": (182, 257),
-                         "Letter": (215.9, 279.4)}.items():
+    for name, (w, h) in {
+        "A4": (210, 297),
+        "A3": (297, 420),
+        "B5": (182, 257),
+        "Letter": (215.9, 279.4),
+    }.items():
         if abs(short - w) < 2 and abs(long_ - h) < 2:
             return name
     return f"{width_mm:g}x{height_mm:g}mm"
