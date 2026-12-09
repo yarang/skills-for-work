@@ -23,6 +23,10 @@
 | `uv` | `exaone_review.py` | 스크립트 머리의 PEP 723 블록에 적힌 의존성(`llm-adapters`, GitHub `yarang/libs-py` 태그)을 `uv run --script`가 받아 씁니다. 설치: https://docs.astral.sh/uv/ |
 | `EXAONE_API_KEY` | `exaone_review.py` | 환경 변수 또는 `LLM_ENV_FILE`(기본 `~/.config/server-guardian/llm.env`)의 `EXAONE_API_KEY=` 줄. 스크립트는 그 줄만 읽습니다 |
 
+## 설명서
+
+`claude-zai` 래퍼(`--stream` 포함)의 사용법은 [MANUAL.md](MANUAL.md)에 있습니다.
+
 ## 사용
 
 ```

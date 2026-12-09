@@ -1,0 +1,65 @@
+# shared 사용 설명서
+
+## claude-zai
+
+Claude Code CLI를 Z.ai(GLM) 백엔드로 실행하는 래퍼입니다. 구현 위임과 외부 검토(`shared:review-packet`의 Z.ai provider)에 쓰입니다. 스크립트는 저장소 밖 `~/.local/bin/claude-zai`에 있고, 이 저장소에는 포함되어 있지 않습니다.
+
+### 준비
+
+- `claude` CLI가 `~/.local/bin/claude`에 있어야 합니다.
+- 키는 `~/.config/server-guardian/llm.env`의 `ZAI_API_KEY=` 줄에서만 읽습니다. 파일 위치는 `LLM_ENV_FILE`로 바꿀 수 있습니다.
+- `--stream`을 쓰려면 `jq`가 필요합니다(`brew install jq`).
+- 실행하는 동안 `CLAUDE_CODE_OAUTH_TOKEN`·`ANTHROPIC_API_KEY`는 지워서 Anthropic 계정으로 요청이 새지 않게 합니다.
+
+### 기본 사용
+
+`claude`와 같은 인자를 그대로 받습니다. 모델만 GLM으로 바뀝니다.
+
+```bash
+claude-zai -p "작업 내용" --permission-mode acceptEdits --allowedTools 'Read Write Edit Glob Grep Bash'
+```
+
+### 중간 진행 보기: `--stream`
+
+`-p`의 기본 출력은 끝나야 나옵니다. `--stream`을 붙이면 도구 호출과 메시지를 실시간으로 보여 줍니다.
+
+```bash
+claude-zai -p "작업 내용" --stream
+```
+
+```
+🔧 Bash {"command":"pwd", ...}
+현재 작업 디렉터리는 ... 입니다.
+── 완료 (18초) ──
+```
+
+- 내부적으로 `--output-format stream-json --verbose`를 붙이고 `jq --unbuffered`로 걸러 냅니다.
+- `--stream`은 인자 어디에 두어도 됩니다. 나머지 인자는 그대로 `claude`에 넘어갑니다.
+- 도구 호출 줄은 120자에서 잘립니다. 전체 이벤트가 필요하면 `--stream` 없이 `--output-format stream-json --verbose`를 직접 붙여 파일로 받습니다.
+- `claude`가 실패하면 그 종료 코드를 그대로 돌려줍니다.
+
+### 환경 변수
+
+| 변수 | 기본값 | 뜻 |
+|---|---|---|
+| `LLM_ENV_FILE` | `~/.config/server-guardian/llm.env` | `ZAI_API_KEY`를 읽는 파일 |
+| `ZAI_BASE_URL` | `https://api.z.ai/api/anthropic` | 백엔드 주소 |
+| `ZAI_MODEL` | `glm-5.3` | `--model`과 opus·sonnet 별칭에 쓰는 모델 |
+| `ZAI_FAST_MODEL` | `glm-5.3-flash` | haiku 별칭에 쓰는 모델 |
+
+### 종료 코드와 오류
+
+| 증상 | 원인·조치 |
+|---|---|
+| 종료 코드 2, `…을 읽을 수 없습니다` | `LLM_ENV_FILE`이 없거나 읽기 권한이 없음 |
+| 종료 코드 2, `ZAI_API_KEY 가 없습니다` | env 파일에 `ZAI_API_KEY=` 줄이 없음 |
+| 종료 코드 2, `--stream 에는 jq 가 필요합니다` | `jq` 설치 |
+| `401 token expired or incorrect` | 키가 맞아도 Claude 데스크톱 앱 안에서 실행하면 앱이 물려준 `CLAUDE_CODE_*`·`ANTHROPIC_BASE_URL`과 충돌함. 아래처럼 `env -i`로 실행 |
+| 첫 줄 `unrecognized_model glm-5.3` | 경고일 뿐 동작에는 영향 없음 |
+
+데스크톱 앱 안에서 실행할 때:
+
+```bash
+env -i HOME="$HOME" USER="$USER" PATH="$PATH" TERM=xterm LANG=en_US.UTF-8 \
+  claude-zai -p "작업 내용" --stream
+```
