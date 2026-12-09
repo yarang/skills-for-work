@@ -927,3 +927,10 @@ tester가 행 1에서 모호하다고 보고한 항목을 메인 대화가 확�
 | # | 대상 | 확정한 동작 |
 |---|---|---|
 | A8 | 글롭 일치 함수의 위치 | C8의 글롭 일치 규칙을 `rf/scan.py`의 공개 함수 `def glob_match(rel: str, pattern: str) -> bool`로 둡니다. `rel`은 단위 기준 상대 posix 경로입니다. `fnmatchcase(rel, pattern)`이거나, `pattern`이 `"**/"`로 시작하고 `fnmatchcase(rel, pattern[3:])`이면 True입니다(`*`는 `/`도 맞춥니다). 행 4의 `impact.py`는 이 함수를 `from rf.scan import glob_match`로 씁니다 |
+
+### 행 2 계약 보완 2 (구현·테스트 결과에서 확정, 2026-12-09)
+
+| # | 대상 | 확정한 동작 |
+|---|---|---|
+| A9 | `to_toml` | `None`뿐 아니라 **빈 배열·빈 표도 제거**합니다. 예: 추정만 한 명세는 `mirrors`, `depends_on`, `externals`, `implicit_rules` 키가 출력에 없습니다. `parse_spec`으로 다시 읽으면 기본값(`[]`)이 채워져 원래 명세와 같아야 합니다 |
+| A10 | `infer_spec`의 단위 순서 | `path`의 posix 문자열 오름차순입니다. 저장소 루트(`path == "."`) 단위가 있으면 **맨 뒤**에 둡니다. 예: `[("deep","deep/nested"), ("root",".")]` |
