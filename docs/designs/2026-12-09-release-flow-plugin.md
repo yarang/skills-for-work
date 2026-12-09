@@ -934,3 +934,16 @@ tester가 행 1에서 모호하다고 보고한 항목을 메인 대화가 확�
 |---|---|---|
 | A9 | `to_toml` | `None`뿐 아니라 **빈 배열·빈 표도 제거**합니다. 예: 추정만 한 명세는 `mirrors`, `depends_on`, `externals`, `implicit_rules` 키가 출력에 없습니다. `parse_spec`으로 다시 읽으면 기본값(`[]`)이 채워져 원래 명세와 같아야 합니다 |
 | A10 | `infer_spec`의 단위 순서 | `path`의 posix 문자열 오름차순입니다. 저장소 루트(`path == "."`) 단위가 있으면 **맨 뒤**에 둡니다. 예: `[("deep","deep/nested"), ("root",".")]` |
+
+### 구현 후 확정·개정 (⑧ 리뷰와 구현 결과, 2026-12-10)
+
+| # | 대상 | 확정한 내용 |
+|---|---|---|
+| A11 | I5 문구 | reason의 정본은 C13 규칙 10(`; 제공자 <p> <to>가 범위 <range> 충족`)입니다. I5의 `"제공자 shared 0.3.0이 범위"`는 그 부분 문자열로 읽습니다 |
+| A12 | 파일 경계(행 5) | C12·C13의 pydantic 모델과 `dump_plan`·`load_plan`은 `rf/planmodel.py`에 있고, `rf/plan.py`가 같은 이름을 다시 내보냅니다. `rf/render.py`는 `rf.planmodel`만 import합니다 |
+| A13 | `^` 범위 | `^`는 매니페스트에서 읽은 선언 범위에서만 경고(`범위 해석 불가`)입니다. 명세의 `depends_on.range`에 쓰면 `invalid-range` 오류(종료 2)입니다. Q3와 행 6 문구를 이렇게 읽습니다 |
+| A14 | 템플릿 검증 | `tag_format`·`commit_scope`에서 서식 지정(`{id:...}`)과 변환 지정자(`{id!r}`)는 `invalid-template` 오류입니다 |
+| A15 | git | 모든 git 호출에 `-c core.fsmonitor=false`를 붙입니다. 경로 기준은 `--repo`입니다(하위 디렉터리면 `rev-parse --show-prefix`로 보정). 커밋 없는 저장소는 `plan.head`가 null입니다 |
+| A16 | `manifest-unreadable` | 정본뿐 아니라 파싱에 실패한 보조 매니페스트와 PEP 440이 아닌 버전도 이 질문으로 알립니다(단위 지정, unverified) |
+| A17 | `rf.versions` | 공개 함수 `check_version_format(text) -> None`(실패 시 `VersionFormatError`, 네 자리 release 포함)이 추가됐습니다 |
+| A18 | 알려진 제한 | `implicit_rules[].pattern`은 신뢰하지 않은 입력이며 실행 시간 상한이 없습니다(ReDoS, Q10). `impact._baseline_version`이 읽은 baseline 시점 버전이 쓸 수 없는 형식이면 트레이스백이 납니다. 둘 다 후속 과제입니다 |
