@@ -1,0 +1,272 @@
+"""불변식 5개 (설계서 C11).
+
+결과는 모두 `list[CheckResult]`입니다. 실패가 하나도 없으면 그 불변식의 `pass` 한
+건을 내고, 실패가 있으면 실패만 target 정렬으로 냅니다. `→`는 저장소 관례대로
+"제공자 → 소비자"이며, consumer-range의 target만 C11이 정한 "<소비자>→<제공자>"입니다.
+모든 함수는 순수하게 읽기만 합니다.
+"""
+
+from __future__ import annotations
+
+import itertools
+import re
+from collections.abc import Mapping, Sequence
+from pathlib import PurePosixPath
+from string import Formatter
+from typing import Literal
+
+from rf.errors import RangeSyntaxError, VersionFormatError
+from rf.graph import find_cycle
+from rf.impact import UnitChange
+from rf.report import CheckName, CheckResult
+from rf.scan import UnitFacts
+from rf.spec import Dependency, Spec, Unit
+from rf.versions import canonical, check_range_syntax, range_contains
+
+# externals.ref 끝의 "-v<버전>"(C11). 버전 자리는 PEP 440으로 다시 검증합니다.
+_EXTERNAL_VERSION = re.compile(r"-v(?P<v>[0-9][0-9A-Za-z.+-]*)$")
+_SCOPE_PLACEHOLDER = "id"
+
+
+def provider_first(spec: Spec) -> list[CheckResult]:
+    """순환이 있으면 block(target "a, b", detail "a → b → a"), 없으면 pass."""
+    unit_ids = {unit.id for unit in spec.units}
+    edges = [
+        (dependency.unit, unit.id)
+        for unit in spec.units
+        for dependency in unit.depends_on
+        if dependency.unit in unit_ids
+    ]
+    cycle = find_cycle(unit_ids, edges)
+    if cycle is not None:
+        path = " → ".join((*cycle, cycle[0]))
+        return [_result("provider-first", "block", ", ".join(sorted(cycle)), path)]
+    return [_passed("provider-first", "순환이 없습니다")]
+
+
+def consumer_range(
+    spec: Spec,
+    current: Mapping[str, str | None],
+    proposed: Mapping[str, str],
+    pending: set[str],
+) -> list[CheckResult]:
+    """의존 항목마다 하나씩 냅니다. target은 "<소비자>→<제공자>"입니다.
+
+    제공자는 단위 또는 externals입니다. 둘 다 아닌 항목은 `unknown-unit` 검증이 이미
+    막았으므로 지나갑니다. 제공자의 현재 버전을 모르는 단위(매니페스트를 읽지 못함)는
+    "현재도 범위 밖"만 건너뛰고 제안값은 봅니다.
+    """
+    unit_ids = {unit.id for unit in spec.units}
+    external_refs = {external.id: external.ref for external in spec.externals}
+    results = [
+        _range_result(
+            unit.id,
+            dependency,
+            current.get(dependency.unit),
+            external_refs.get(dependency.unit),
+            proposed,
+            pending,
+        )
+        for unit in spec.units
+        for dependency in unit.depends_on
+        if dependency.unit in unit_ids or dependency.unit in external_refs
+    ]
+    return _settled("consumer-range", results, "의존 항목이 없습니다")
+
+
+def single_source(spec: Spec, facts: Mapping[str, UnitFacts]) -> list[CheckResult]:
+    """미러 값이 current와 다르면 block(target id), 미러가 없으면 pass "미러 없음"."""
+    failures = [
+        failure
+        for unit in spec.units
+        if unit.id in facts
+        if (failure := _mirror_mismatch(unit, facts[unit.id])) is not None
+    ]
+    has_mirror = any(unit_facts.mirror_values for unit_facts in facts.values())
+    detail = "미러 값이 정본과 같습니다" if has_mirror else "미러 없음"
+    return _settled("single-source", failures, detail)
+
+
+def one_commit_one_unit(spec: Spec) -> list[CheckResult]:
+    """path가 서로 포함되거나 commit_scope에 {id}가 없으면 warn, 단위가 하나이면 pass."""
+    if len(spec.units) <= 1:
+        return [_passed("one-commit-one-unit", "단위가 하나입니다")]
+    failures = _nested_paths(spec.units)
+    failures.extend(_scope_warnings(spec.conventions.commit_scope))
+    passed = "경로가 서로 포함하지 않고 commit_scope에 {id}가 있습니다"
+    return _settled("one-commit-one-unit", failures, passed)
+
+
+def changed_same_version(
+    changes: Mapping[str, UnitChange], facts: Mapping[str, UnitFacts]
+) -> list[CheckResult]:
+    """변경 파일이 있는데 baseline_version == current이면 warn, baseline_version이 None이면 unverified."""
+    failures = [
+        failure
+        for change in changes.values()
+        if (failure := _stale_version(change, facts.get(change.unit_id))) is not None
+    ]
+    passed = "변경 뒤 버전이 그대로인 단위가 없습니다"
+    return _settled("changed-same-version", failures, passed)
+
+
+# ── 판정 공용 ──
+
+
+_Result = Literal["pass", "warn", "block", "unverified"]
+
+
+def _result(name: CheckName, result: _Result, target: str | None, detail: str) -> CheckResult:
+    """불변식 이름을 고정한 CheckResult. 이름 오타는 이 함수의 인자 타입이 잡습니다."""
+    return CheckResult(name=name, result=result, target=target, detail=detail)
+
+
+def _passed(name: CheckName, detail: str) -> CheckResult:
+    """불변식 하나의 pass 한 건. target은 없습니다."""
+    return _result(name, "pass", None, detail)
+
+
+def _settled(
+    name: CheckName, results: Sequence[CheckResult], passed_detail: str
+) -> list[CheckResult]:
+    """결과가 하나도 없으면 그 불변식의 pass 한 건, 있으면 그대로 target 정렬(C11)."""
+    if not results:
+        return [_passed(name, passed_detail)]
+    return sorted(results, key=_target)
+
+
+def _target(result: CheckResult) -> str:
+    """같은 불변식 안의 정렬 키. target이 없는 결과는 앞으로 옵니다."""
+    return result.target or ""
+
+
+# ── consumer_range ──
+
+
+def _range_result(
+    consumer: str,
+    dependency: Dependency,
+    current_version: str | None,
+    external_ref: str | None,
+    proposed: Mapping[str, str],
+    pending: set[str],
+) -> CheckResult:
+    """의존 항목 하나의 판정(C11 표의 순서). external_ref는 제공자가 externals일 때만 있습니다."""
+    target = f"{consumer}→{dependency.unit}"
+    range_text = dependency.range
+    if range_text is None:
+        return _result("consumer-range", "pass", target, "범위 미지정")
+    if not _is_readable_range(range_text):
+        return _result("consumer-range", "warn", target, f"범위 해석 불가: {range_text}")
+    if dependency.unit in pending:
+        return _result("consumer-range", "warn", target, "제공자 수준 미정")
+    version = current_version
+    if external_ref is not None:
+        version = _external_version(external_ref)
+        if version is None:
+            detail = (
+                f"externals.ref에서 버전을 못 뽑았습니다 (external-version-unknown): {external_ref}"
+            )
+            return _result("consumer-range", "warn", target, detail)
+    if version is not None and not range_contains(range_text, version):
+        return _result("consumer-range", "warn", target, "현재도 범위 밖")
+    proposal = proposed.get(dependency.unit)
+    if proposal is not None and not range_contains(range_text, proposal):
+        return _result("consumer-range", "warn", target, f"제안 {proposal}가 범위 밖 → 전이")
+    return _result("consumer-range", "pass", target, "범위 안")
+
+
+def _is_readable_range(range_text: str) -> bool:
+    """PEP 440 범위 문법으로 읽히는지. npm `^`·`workspace:*` 같은 표기는 읽히지 않습니다(Q3)."""
+    try:
+        check_range_syntax(range_text)
+    except RangeSyntaxError:
+        return False
+    return True
+
+
+def _external_version(ref: str) -> str | None:
+    """ref 끝에서 버전을 뽑아 정규화합니다. 형식이 맞지 않거나 PEP 440이 아니면 None입니다."""
+    match = _EXTERNAL_VERSION.search(ref)
+    if match is None:
+        return None
+    try:
+        return canonical(match.group("v"))
+    except VersionFormatError:
+        return None
+
+
+# ── single_source ──
+
+
+def _mirror_mismatch(unit: Unit, facts: UnitFacts) -> CheckResult | None:
+    """current와 다른 미러가 있으면 block. current를 읽지 못했으면 비교할 수 없어 None입니다."""
+    current, source = facts.current, unit.version.file
+    if current is None or source is None:
+        return None
+    # 값을 읽지 못한 미러(None)는 "다른 값"이 아니므로 비교에서 뺍니다.
+    different = [
+        (mirror.file, value)
+        for mirror in facts.mirror_values
+        if (value := mirror.value) is not None and value != current
+    ]
+    if not different:
+        return None
+    values = ", ".join(f"{file}={value}" for file, value in different)
+    return _result("single-source", "block", unit.id, f"{source}={current}, {values}")
+
+
+# ── one_commit_one_unit ──
+
+
+def _nested_paths(units: Sequence[Unit]) -> list[CheckResult]:
+    """어느 한 단위의 path가 다른 단위의 path를 담는 쌍마다 warn. "."은 모든 단위를 담습니다."""
+    failures: list[CheckResult] = []
+    for first, second in itertools.combinations(units, 2):
+        if _contains(first.path, second.path) or _contains(second.path, first.path):
+            target = ", ".join(sorted((first.id, second.id)))
+            detail = (
+                f"{first.id}({first.path})와 {second.id}({second.path})의 경로가 서로 포함됩니다"
+            )
+            failures.append(_result("one-commit-one-unit", "warn", target, detail))
+    return failures
+
+
+def _contains(outer: str, inner: str) -> bool:
+    """inner가 outer 안에 있고 같은 경로는 아닌지. 같은 경로는 duplicate-path 검증이 막습니다."""
+    outer_path, inner_path = PurePosixPath(outer), PurePosixPath(inner)
+    return inner_path != outer_path and inner_path.is_relative_to(outer_path)
+
+
+def _scope_warnings(commit_scope: str) -> list[CheckResult]:
+    """commit_scope에 {id} 자리 표시자가 없으면 warn 한 건. "{{id}}"는 리터럴 중괄호라 아닙니다."""
+    names = {name for _, name, _, _ in Formatter().parse(commit_scope) if name is not None}
+    if _SCOPE_PLACEHOLDER in names:
+        return []
+    detail = f"commit_scope에 {{{_SCOPE_PLACEHOLDER}}}가 없습니다: {commit_scope!r}"
+    return [_result("one-commit-one-unit", "warn", None, detail)]
+
+
+# ── changed_same_version ──
+
+
+def _stale_version(change: UnitChange, facts: UnitFacts | None) -> CheckResult | None:
+    """변경 파일이 있는 단위의 버전 비교. 비교할 값이 없으면 unverified, 올라 있으면 None입니다."""
+    if not change.changed_files:
+        return None
+    if change.baseline_version is None:
+        return _unverified(
+            change.unit_id, "baseline 시점의 버전을 읽을 수 없어 비교하지 못했습니다"
+        )
+    current = None if facts is None else facts.current
+    if current is None:
+        return _unverified(change.unit_id, "현재 버전을 읽을 수 없어 비교하지 못했습니다")
+    if change.baseline_version != current:
+        return None
+    return _result(
+        "changed-same-version", "warn", change.unit_id, "코드가 바뀌었는데 버전이 그대로"
+    )
+
+
+def _unverified(unit_id: str, reason: str) -> CheckResult:
+    return _result("changed-same-version", "unverified", unit_id, reason)
