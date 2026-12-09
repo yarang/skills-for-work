@@ -29,7 +29,11 @@ py='
 import re, sys, pathlib
 p = pathlib.Path.home() / ".claude" / "CLAUDE.md"
 block = sys.stdin.read().strip()
-s = p.read_text() if p.exists() else ""
+raw = p.read_bytes() if p.exists() else b""
+try:
+    s = raw.decode("utf-8")
+except UnicodeDecodeError:          # CP949로 저장된 옛 파일은 읽어서 UTF-8로 바로잡는다
+    s = raw.decode("cp949")
 s = "\n".join(l for l in s.split("\n") if "zai_key.json" not in l)
 pat = re.compile(r"<!-- claude-zai:begin -->.*?<!-- claude-zai:end -->", re.S)
 s = pat.sub(block, s) if pat.search(s) else s.rstrip("\n") + "\n\n" + block
