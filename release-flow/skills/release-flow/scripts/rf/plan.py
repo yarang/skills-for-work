@@ -184,7 +184,7 @@ def build_plan(
 ) -> Plan:
     """같은 입력이면 같은 출력인 순수 함수입니다 (C13 규칙 1~13)."""
     if spec_text is None:
-        return _plan_without_spec(repo, git)
+        return _plan_without_spec(repo, levels, git)
     scan = merge_scan(_validated_spec(spec_text), repo, git)
     if all(unit.status == _PLANNED for unit in scan.spec.units):
         return _new_plan(scan, spec_source, levels, git)
@@ -275,10 +275,11 @@ class _Draft:
 # ── build_plan: 모드 (C13 규칙 1·2) ──
 
 
-def _plan_without_spec(repo: Path, git: Git | None) -> Plan:
+def _plan_without_spec(repo: Path, levels: LevelsFile | None, git: Git | None) -> Plan:
     """명세가 없으면 `infer_spec`로 단위를 추정합니다.
 
     명세 출처는 여기서 정해집니다. 단위가 있으면 "inferred", 없으면 "none"입니다.
+    추정한 단위가 있으면 levels.json도 명세가 있을 때와 같은 규칙(C12)으로 적용·거절합니다.
     """
     spec, questions = infer_spec(repo)
     if spec is None:
@@ -286,7 +287,7 @@ def _plan_without_spec(repo: Path, git: Git | None) -> Plan:
         structure = Structure(units=[], dependencies=[], undecided=[])
         return _finish("new", "none", git, [], [], [], [], questions, structure)
     questions.append(_question("no-spec", None, _NO_SPEC_MESSAGE))
-    return _existing_plan(merge_scan(spec, repo, git), "inferred", None, git, questions)
+    return _existing_plan(merge_scan(spec, repo, git), "inferred", levels, git, questions)
 
 
 def _validated_spec(spec_text: str) -> Spec:
