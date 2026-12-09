@@ -905,3 +905,19 @@ C0에 `build-system`이 없는 상태로 `uv sync`가 되는지는 확인하지 
 - /Users/yarang/.claude/plugins/cache/skills-for-work/work-standards/0.6.0/skills/verify/scripts/verify.sh
 
 마지막 파일(verify.sh)에서 설계를 바꾼 사실이 하나 있습니다. 매니페스트 없는 스크립트 폴더에서는 verify가 pytest를 `uv run --no-project --with pytest`로 돌립니다. 그 환경에는 packaging·pydantic이 없어 `rf` 모듈 테스트가 import에서 깨지므로, 개발 전용 `pyproject.toml`과 `uv.lock`을 두는 구성(C0)을 택했습니다.
+
+---
+
+## 계약 보완 (행 1 ⑤ 보고서의 「계약 문제」에 대한 확정, 2026-12-09)
+
+tester가 행 1에서 모호하다고 보고한 항목을 메인 대화가 확정합니다. 모두 설계 판단이며 새 조사가 필요하지 않습니다. 행 1의 테스트와 구현의 기준입니다.
+
+| # | 대상 | 확정한 동작 |
+|---|---|---|
+| A1 | `read_value`: 키는 있으나 값이 문자열이 아님 (예: `"version": 1`) | `None`을 돌려줍니다. 버전은 문자열이어야 하고, `None`은 호출한 쪽에서 `manifest-unreadable` 질문으로 이어집니다. 예외는 내지 않습니다 |
+| A2 | `read_value`: 점 구분 key의 중간이 표가 아님 (예: `project = 1`에서 `project.version`) | `None` |
+| A3 | `read_package_name` | `file`이 `MANIFEST_KINDS`의 file과 정확히 같을 때만 그 `name_key`로 읽습니다. 4종 밖이거나 이름이 문자열이 아니거나 없으면 `None` |
+| A4 | `declared_dependencies`의 file 판별 | `MANIFEST_KINDS`의 file과 정확히 같을 때만 처리하고, 그 밖은 `[]`. `.claude-plugin/plugin.json`은 항상 `[]` |
+| A5 | `normalize_name` | 소문자로 바꾸고 앞의 `@`를 제거한 뒤, 정규식 `[/\-_.]+`(연속된 구분자 전부)를 `-` 하나로 바꿉니다. 예: `"a/.b"` → `"a-b"`, `"@x/My_Pkg"` → `"x-my-pkg"` |
+| A6 | PEP 440으로 못 읽는 입력 | `canonical`, `range_contains`, `level_between`, `default_range`, `bump`는 `packaging.InvalidVersion`을 밖으로 내지 않고 모두 `VersionFormatError`로 바꿉니다 |
+| A7 | pyproject 의존 범위 | 정규식으로 잡은 범위 문자열의 앞뒤 공백만 제거합니다(`strip`). `normalize_range`는 적용하지 않고 원문을 보존합니다. 비면 `None` |
