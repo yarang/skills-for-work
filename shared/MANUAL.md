@@ -63,3 +63,16 @@ claude-zai -p "작업 내용" --stream
 env -i HOME="$HOME" USER="$USER" PATH="$PATH" TERM=xterm LANG=en_US.UTF-8 \
   claude-zai -p "작업 내용" --stream
 ```
+
+### 다른 컴퓨터에 배포
+
+이 저장소의 `scripts/claude-zai`가 기준본입니다. `scripts/sync_claude_zai.sh`가 다른 컴퓨터(기본 `studio`, `mini01`)의 `~/.local/bin/claude-zai`를 기준본으로 바꾸고, 그 컴퓨터의 `~/.claude/CLAUDE.md`에 `claude-zai` 안내 블록을 넣거나 갱신합니다.
+
+```bash
+scripts/sync_claude_zai.sh --dry-run          # 원격을 읽기만 함
+scripts/sync_claude_zai.sh studio mini01      # 실제 적용
+```
+
+- 바꾸기 전에 원격 파일을 `.bak.<날짜>`로 백업합니다.
+- 키 파일(`llm.env`)은 복사하지 않습니다. 원격에 `ZAI_API_KEY=` 줄이 있어야 하고, 없으면 그 컴퓨터는 건너뜁니다.
+- `CLAUDE.md`는 `<!-- claude-zai:begin -->`~`end` 블록만 고치고, `zai_key.json`을 가리키는 옛 줄은 지웁니다. 블록 밖의 내용은 그대로 둡니다.
