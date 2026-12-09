@@ -921,3 +921,9 @@ tester가 행 1에서 모호하다고 보고한 항목을 메인 대화가 확�
 | A5 | `normalize_name` | 소문자로 바꾸고 앞의 `@`를 제거한 뒤, 정규식 `[/\-_.]+`(연속된 구분자 전부)를 `-` 하나로 바꿉니다. 예: `"a/.b"` → `"a-b"`, `"@x/My_Pkg"` → `"x-my-pkg"` |
 | A6 | PEP 440으로 못 읽는 입력 | `canonical`, `range_contains`, `level_between`, `default_range`, `bump`는 `packaging.InvalidVersion`을 밖으로 내지 않고 모두 `VersionFormatError`로 바꿉니다 |
 | A7 | pyproject 의존 범위 | 정규식으로 잡은 범위 문자열의 앞뒤 공백만 제거합니다(`strip`). `normalize_range`는 적용하지 않고 원문을 보존합니다. 비면 `None` |
+
+### 행 2 계약 보완 (2026-12-09)
+
+| # | 대상 | 확정한 동작 |
+|---|---|---|
+| A8 | 글롭 일치 함수의 위치 | C8의 글롭 일치 규칙을 `rf/scan.py`의 공개 함수 `def glob_match(rel: str, pattern: str) -> bool`로 둡니다. `rel`은 단위 기준 상대 posix 경로입니다. `fnmatchcase(rel, pattern)`이거나, `pattern`이 `"**/"`로 시작하고 `fnmatchcase(rel, pattern[3:])`이면 True입니다(`*`는 `/`도 맞춥니다). 행 4의 `impact.py`는 이 함수를 `from rf.scan import glob_match`로 씁니다 |
