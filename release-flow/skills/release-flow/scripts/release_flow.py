@@ -12,7 +12,7 @@
 - 서드파티 import가 `ImportError`이면 stderr에 안내를 쓰고 종료 3 (C1)
 - `[-v]` 로깅: 기본 WARNING, `-v`면 INFO. 핸들러는 여기서만 설정 (C15)
 - 종료 코드: scan 0/1/3, validate 0/1/2/4, plan 0/1/2/3/4, render 0/2.
-  없는 파일·디렉터리와 argparse 오류는 2, 잡지 못한 예외는 3 (C15)
+  없는 파일·디렉터리, UTF-8로 읽을 수 없는 입력 파일, argparse 오류는 2, 잡지 못한 예외는 3 (C15)
 - 어떤 명령도 파일을 쓰지 않습니다 (C15)
 """
 
@@ -57,14 +57,19 @@ _Outcome: TypeAlias = "tuple[str | None, int]"
 """명령 하나의 결과: stdout에 쓸 텍스트(쓰지 않으면 None)와 종료 코드."""
 
 
+class _UnreadableInput(Exception):
+    """입력 파일·stdin을 UTF-8 텍스트로 읽지 못했습니다. 다른 못 쓴 입력과 같이 종료 2입니다 (C15)."""
+
+
 # ── 진입점 ──
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """`[-v] scan|validate|plan|render ...`를 실행하고 종료 코드를 돌려줍니다.
 
-    잡지 못한 예외는 트레이스백을 stderr의 로그로 남기고 3입니다 (C15). 핸들러를 두기 전에
-    난 예외도 logging의 기본 핸들러가 stderr에 씁니다.
+    읽을 수 없는 입력은 다른 못 쓴 입력과 같이 2입니다 (C15). 잡지 못한 예외는 트레이스백을
+    stderr의 로그로 남기고 3입니다 (C15). 핸들러를 두기 전에 난 예외도 logging의 기본
+    핸들러가 stderr에 씁니다.
     """
     try:
         args = _build_parser().parse_args(argv)
@@ -73,6 +78,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         text, code = _dispatch(args)
         _emit(text)
         return code
+    except _UnreadableInput as e:
+        return _rejected(e)[1]
     except Exception:
         logger.exception("잡지 못한 예외로 종료합니다")
         return _UNVERIFIED
@@ -190,10 +197,16 @@ def _emit(text: str | None) -> None:
 
 
 def _read(source: str | Path) -> str:
-    """파일이나 stdin(`-`)의 UTF-8 텍스트. `-`는 같은 내용이 파일로 온 것과 똑같이 읽습니다."""
-    if isinstance(source, str) and source == _STDIN:
-        return sys.stdin.buffer.read().decode("utf-8")
-    return Path(source).read_text(encoding="utf-8")
+    """파일이나 stdin(`-`)의 UTF-8 텍스트. `-`는 같은 내용이 파일로 온 것과 똑같이 읽습니다.
+
+    파일을 읽지 못하거나(OSError) UTF-8이 아니면(UnicodeDecodeError) `_UnreadableInput`입니다.
+    """
+    try:
+        if isinstance(source, str) and source == _STDIN:
+            return sys.stdin.buffer.read().decode("utf-8")
+        return Path(source).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        raise _UnreadableInput(f"입력을 UTF-8 텍스트로 읽을 수 없습니다 ({source}): {e}") from e
 
 
 def _rejected(error: Exception) -> _Outcome:
@@ -265,7 +278,7 @@ def _spec_input(repo: Path, spec: str | None) -> tuple[str | None, str]:
         return _read(spec), _STDIN_SOURCE if spec == _STDIN else spec
     default_spec = repo / _SPEC_FILENAME
     if default_spec.is_file():
-        return default_spec.read_text(encoding="utf-8"), _SPEC_FILENAME
+        return _read(default_spec), _SPEC_FILENAME
     return None, _NO_SOURCE
 
 

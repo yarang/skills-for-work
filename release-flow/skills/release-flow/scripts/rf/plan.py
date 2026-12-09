@@ -4,6 +4,9 @@
 같은 계획이 나오도록 시각·난수를 쓰지 않고 모든 목록을 정렬합니다. 저장소는
 읽기만 하고, git 호출은 주입받은 `Git`으로만 합니다. 실패는 예외로 알립니다
 (`SpecError`·`LevelsError` → 종료 2).
+
+plan.json·levels.json의 모델과 `dump_plan`·`load_plan`은 `rf.planmodel`에 있고, 여기서
+그대로 다시 내보냅니다. 바깥은 계속 `from rf.plan import ...`로 씁니다.
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import ValidationError
 
 from rf.checks import (
     changed_same_version,
@@ -27,17 +30,52 @@ from rf.errors import (
     LevelsError,
     PrereleaseBumpError,
     RangeSyntaxError,
-    ReleaseFlowError,
     SpecError,
     VersionFormatError,
 )
 from rf.gitq import Git
 from rf.graph import find_cycle, topo_layers
 from rf.impact import Transfer, UnitChange, propagate, unit_changes
+from rf.planmodel import (
+    Level,
+    LevelEntry,
+    LevelsFile,
+    Plan,
+    RangeUpdate,
+    Row,
+    RowKind,
+    Structure,
+    StructureDep,
+    StructureUnit,
+    Unchanged,
+    dump_plan,
+    load_plan,
+)
 from rf.report import SEVERITY, CheckResult, Mismatch, OpenQuestion, QuestionCode, ValidationIssue
 from rf.scan import ScanResult, UnitFacts, infer_spec, merge_scan
 from rf.spec import Spec, Unit, effective_initial, parse_spec, validate_spec
 from rf.versions import bump, level_between, range_contains
+
+__all__ = [
+    "Level",
+    "LevelEntry",
+    "LevelsFile",
+    "Plan",
+    "RangeUpdate",
+    "Row",
+    "RowKind",
+    "Structure",
+    "StructureDep",
+    "StructureUnit",
+    "Unchanged",
+    "build_plan",
+    "dump_plan",
+    "exit_code",
+    "load_plan",
+    "parse_levels",
+    "run_validate",
+]
+"""바깥이 쓰는 이름. 모델과 직렬화 함수는 `rf.planmodel`에서 가져온 것입니다."""
 
 _OK = 0
 _WARNING = 1
@@ -64,113 +102,6 @@ _UNCHANGED_REASON = "baseline 이후 변경 없음"
 _UNCHANGED_MET = "; 제공자 {provider} {version}가 범위 {range} 충족"
 _TRANSFER_WHY = "{provider} {version}가 범위 {range} 밖"
 _UNDECIDED_FIELD = "{unit}: version.file"
-
-# ── C12. levels.json (모델이 쓰는 유일한 입력) ──
-
-
-class LevelEntry(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    value: Literal["major", "minor", "patch"]
-    basis: Literal["estimate", "user"]
-    why: str = Field(min_length=1)  # 빈 문자열 불가
-
-
-class LevelsFile(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    levels: dict[str, LevelEntry]  # "schema"는 직접 꺼내 ==1인지 확인
-
-
-# ── C13. plan.json ──
-
-RowKind = Literal["변경", "전이", "신규"]
-
-
-class Level(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    value: Literal["major", "minor", "patch", "initial"] | None
-    basis: Literal["fact", "estimate", "user"]  # "user"는 Q1
-    why: str
-
-
-class RangeUpdate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    provider: str
-    range: str
-    provider_to: str
-
-
-class Row(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    row: int
-    id: str
-    path: str
-    kind: RowKind
-    depends_on_rows: list[int]
-    layer: int
-    from_version: str | None = Field(alias="from")
-    to_version: str | None = Field(alias="to")
-    level: Level
-    tag: str | None
-    changelog: str
-    verify: str | None
-    changed_files: list[str]
-    range_updates: list[RangeUpdate]
-
-
-class Unchanged(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    id: str
-    reason: str
-
-
-class StructureUnit(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    id: str
-    path: str
-    manifest: str | None
-    initial: str
-    why: str | None
-
-
-class StructureDep(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    provider: str
-    consumer: str
-    range: str | None
-    via: Literal["declared", "implicit"]
-
-
-class Structure(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    units: list[StructureUnit]
-    dependencies: list[StructureDep]
-    undecided: list[str]
-
-
-class Plan(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    schema_version: Literal[1] = Field(alias="schema")
-    mode: Literal["existing", "new"]
-    spec_source: str  # "release-flow.toml" | 명세 경로 | "stdin" | "inferred" | "none"
-    head: str | None
-    verdict: Literal["pass", "warn", "unverified", "block"]
-    rows: list[Row]
-    checks: list[CheckResult]
-    mismatches: list[Mismatch]
-    unchanged: list[Unchanged]
-    open_questions: list[OpenQuestion]
-    structure: Structure | None  # mode == "new"일 때만
-
 
 # ── 공개 API ──
 
@@ -204,21 +135,6 @@ def parse_levels(text: str) -> LevelsFile:
         return LevelsFile.model_validate(fields)
     except ValidationError as e:
         raise LevelsError(f"levels.json 형식이 맞지 않습니다: {e}") from e
-
-
-def dump_plan(plan: Plan) -> str:
-    """UTF-8 JSON, indent=2, ensure_ascii=False, 필드 선언 순서, 끝 개행 1개."""
-    # pydantic 2.14의 by_alias 기본값은 None(필드 이름)이라 JSON 키 "schema"·"from"·"to"를
-    # 쓰려면 별칭을 명시해야 합니다.
-    return plan.model_dump_json(indent=2, ensure_ascii=False, by_alias=True) + "\n"
-
-
-def load_plan(text: str) -> Plan:
-    """실패 → ReleaseFlowError."""
-    try:
-        return Plan.model_validate_json(text)
-    except ValidationError as e:
-        raise ReleaseFlowError(f"plan.json 형식이 맞지 않습니다: {e}") from e
 
 
 def exit_code(plan: Plan) -> Literal[0, 1, 3, 4]:
@@ -317,8 +233,7 @@ def _existing_plan(
     proposals = {c.unit.id: c.to_version for c in decided if c.to_version is not None}
     pending = {c.unit.id for c in decided if c.to_version is None}
     checks = _checks(spec, scan, changes, proposals, pending)
-    blocked = checks[0].result == "block"  # checks[0]은 언제나 provider-first입니다.
-    drafts, new_questions = _drafts(spec, decided, proposals, scan.facts, blocked)
+    drafts, new_questions = _drafts(spec, decided, proposals, scan.facts, _blocked(checks))
     questions = [*questions, *scan.questions, *found, *new_questions]
     questions += [question for change in decided for question in change.questions]
     row_ids = {draft.unit.id for draft in drafts}
@@ -345,6 +260,11 @@ def _changes(spec: Spec, git: Git | None) -> tuple[dict[str, UnitChange], list[O
             if unit.status == "existing"
         ]
     return unit_changes(spec, git)
+
+
+def _blocked(checks: Sequence[CheckResult]) -> bool:
+    """순환이 있어 행을 만들지 말아야 하는지 (C13 규칙 4). checks[0]은 언제나 provider-first입니다."""
+    return checks[0].result == "block"
 
 
 def _decided(
@@ -677,11 +597,11 @@ def _is_met(provider: str, range_text: str | None, proposals: Mapping[str, str])
 def _new_plan(
     scan: ScanResult, spec_source: str, levels: LevelsFile | None, git: Git | None
 ) -> Plan:
-    """모든 단위가 planned이면 신규 행과 구조안을 만듭니다."""
+    """모든 단위가 planned이면 신규 행과 구조안을 만듭니다. 순환이면 행을 만들지 않습니다 (규칙 4)."""
     spec = scan.spec
     _reject_levels(levels, set())
-    drafts, questions = _drafts(spec, [], {}, scan.facts, blocked=False)
     checks = _checks(spec, scan, {}, {}, set())
+    drafts, questions = _drafts(spec, [], {}, scan.facts, _blocked(checks))
     return _finish(
         "new",
         spec_source,
@@ -742,7 +662,7 @@ def _finish(
             "schema": 1,
             "mode": mode,
             "spec_source": spec_source,
-            "head": None if git is None else git.head(),
+            "head": _head(git),
             "verdict": _verdict(checks, ordered_mismatches, ordered_questions),
             "rows": [row.model_dump(by_alias=True) for row in rows],
             "checks": [check.model_dump() for check in checks],
@@ -752,6 +672,15 @@ def _finish(
             "structure": None if structure is None else structure.model_dump(),
         }
     )
+
+
+def _head(git: Git | None) -> str | None:
+    """기준 커밋 (C13). git이 없거나 아직 커밋이 없으면(unborn HEAD) None입니다.
+
+    `git.head()`는 HEAD가 가리키는 커밋이 없는 저장소에서 GitError를 내므로, 부르기 전에
+    HEAD가 존재하는 rev인지 봅니다.
+    """
+    return None if git is None or not git.rev_exists("HEAD") else git.head()
 
 
 def _verdict(

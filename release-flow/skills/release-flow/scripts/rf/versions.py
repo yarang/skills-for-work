@@ -26,6 +26,15 @@ def canonical(text: str) -> str:
     return str(_parse_version(text))
 
 
+def check_version_format(text: str) -> None:
+    """PEP 440이고 release가 세 자리 이하여야 합니다. 아니면 VersionFormatError.
+
+    `bump`·`level_between`·`default_range`이 받는 형식입니다. 사전 릴리스·local 버전은
+    받습니다(올림 수준은 사람이 정합니다).
+    """
+    _release3(_parse_version(text), text)
+
+
 def normalize_range(text: str) -> str:
     """연산자 뒤 공백 제거, 토큰 분리, "~" → "~=", 쉼표로 이음."""
     compact = _OPERATOR_SPACE.sub(r"\1", text)

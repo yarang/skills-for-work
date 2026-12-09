@@ -1,7 +1,7 @@
 """에러 계층 (설계서 C2).
 
-테스터가 만든 빈 껍데기입니다. 예외 클래스 선언은 계약 그대로입니다. 속성
-(`issues`, `nodes`)을 읽을 수 있도록 최소 생성자만 두었습니다.
+`ReleaseFlowError` 하나를 기반으로 하고 CLI가 각 예외를 종료 코드로 바꿉니다 (C15).
+`SpecError`는 `issues`에 검증 이슈를, `CycleFoundError`는 `nodes`에 순환 노드를 담습니다.
 """
 
 from __future__ import annotations

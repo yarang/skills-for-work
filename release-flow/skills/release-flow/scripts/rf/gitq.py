@@ -1,8 +1,13 @@
 """git 호출 (설계서 C7). git 호출은 이 모듈에만 둡니다.
 
 명령은 리스트로 넘기고 `shell=True`를 쓰지 않습니다. 모든 호출에
-`-C <repo>`, `-c core.quotepath=off`를 붙이고 `timeout=60`을 겁니다.
+`-C <repo>`, `-c core.quotepath=off`, `-c core.fsmonitor=false`를 붙이고 `timeout=60`을 겁니다.
+`core.fsmonitor=false`는 사용자 저장소의 fsmonitor 설정(훅 경로)이 실행되는 일을 막습니다.
 `-`로 시작하거나 NUL·개행이 든 rev·path는 git을 부르기 전에 `GitError`로 거절합니다.
+
+git은 경로를 저장소 루트 기준으로 돌려주고 `show <rev>:<경로>`도 루트 기준으로 읽습니다.
+`repo`가 루트의 하위 디렉터리이면 그 차이를 이 모듈에서만 맞추고, 나머지 모듈은 언제나
+`repo` 기준 경로를 씁니다.
 """
 
 from __future__ import annotations
@@ -14,16 +19,18 @@ from typing import Protocol
 from rf.errors import GitError, GitUnavailableError
 
 _TIMEOUT_SECONDS = 60
-_COMMON_OPTIONS = ("-c", "core.quotepath=off")
+_COMMON_OPTIONS = ("-c", "core.quotepath=off", "-c", "core.fsmonitor=false")
 _FORBIDDEN_CHARS = ("\0", "\n")
 _REV_NOT_FOUND = 1
 _COMMIT_SUFFIX = "^{commit}"
 
 
 class Git(Protocol):
-    """scan·impact가 쓰는 메서드만 담은 계약."""
+    """scan·impact가 쓰는 메서드만 담은 계약. 경로는 모두 `repo` 기준입니다."""
 
-    def head(self) -> str: ...
+    def head(self) -> str:
+        """HEAD 커밋 sha. HEAD가 가리키는 커밋이 없으면(커밋이 없는 저장소) GitError입니다."""
+        ...
 
     def tags(self) -> list[str]:
         """정렬된 태그 목록."""
@@ -32,7 +39,7 @@ class Git(Protocol):
     def rev_exists(self, rev: str) -> bool: ...
 
     def changed_files(self, base: str, path: str) -> list[str]:
-        """저장소 기준 posix, 정렬, base..HEAD."""
+        """repo 기준 posix, 정렬, base..HEAD."""
         ...
 
     def show(self, rev: str, file: str) -> str | None:
@@ -41,11 +48,16 @@ class Git(Protocol):
 
 
 class SubprocessGit:
-    """Git 구현. 명령은 리스트로 넘기고 shell=True를 쓰지 않습니다."""
+    """Git 구현. 명령은 리스트로 넘기고 shell=True를 쓰지 않습니다.
+
+    생성자는 git을 부르지 않습니다. `repo`가 저장소 루트의 하위 디렉터리일 때만 쓰는
+    접두사는 처음 필요할 때 한 번만 묻습니다.
+    """
 
     def __init__(self, repo: Path, executable: str = "git") -> None:
         self._repo = repo
         self._executable = executable
+        self._prefix: str | None = None  # None은 아직 묻지 않았다는 뜻입니다.
 
     def head(self) -> str:
         return self._run("rev-parse", "HEAD").strip()
@@ -75,17 +87,28 @@ class SubprocessGit:
             "--",
             path,
         )
-        return sorted(_lines(output))
+        prefix = self._prefix_below_root()
+        return sorted(file.removeprefix(prefix) for file in _lines(output))
 
     def show(self, rev: str, file: str) -> str | None:
         _check_rev(rev)
         _check_path(file)
-        result = self._execute("show", f"{rev}:{file}")
+        blob = f"{rev}:{self._prefix_below_root()}{file}"
+        result = self._execute("show", blob)
         if result.returncode == 0:
             return result.stdout
         if not self.rev_exists(rev):
-            raise _failed(self._executable, result, "show", f"{rev}:{file}")
+            raise _failed(self._executable, result, "show", blob)
         return None
+
+    def _prefix_below_root(self) -> str:
+        """repo가 저장소 루트 아래일 때 git 경로에 붙는 접두사(예: "sub/"). 루트면 빈 문자열.
+
+        인자 검증 뒤에만 불립니다. git을 못 찾으면 GitUnavailableError입니다.
+        """
+        if self._prefix is None:
+            self._prefix = self._run("rev-parse", "--show-prefix").removesuffix("\n")
+        return self._prefix
 
     def _execute(self, *args: str) -> subprocess.CompletedProcess[str]:
         return _git(self._executable, self._repo, *args)

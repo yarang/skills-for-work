@@ -13,7 +13,7 @@ import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 
-from rf.plan import Plan, Row, Structure
+from rf.planmodel import Plan, Row, Structure
 from rf.report import SEVERITY, CheckResult
 
 _TITLE = "# 릴리스 계획: "

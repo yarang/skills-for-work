@@ -1,7 +1,8 @@
 """명세 모델과 파싱·검증 (설계서 C5).
 
-테스터가 만든 빈 껍데기입니다. 모델 선언은 계약(스키마 문서 §3) 그대로이고,
-모든 모델이 extra="forbid"입니다. 함수 본문은 developer가 구현합니다.
+모델 선언은 계약(스키마 문서 §3) 그대로이고, 모든 모델이 extra="forbid"입니다.
+`parse_spec`이 TOML을 모델로 바꾸고 `validate_spec`이 뜻대로인지 검사합니다. 순환은
+여기서 보지 않고 `rf.graph`가 봅니다.
 """
 
 from __future__ import annotations
@@ -332,7 +333,8 @@ def _normalize_path(path: str) -> str:
 
 
 def _conventions_issues(conventions: Conventions) -> list[ValidationIssue]:
-    """tag_format은 {id}·{version}, commit_scope는 {id}만 자리 표시자로 쓸 수 있습니다."""
+    """tag_format은 {id}·{version}, commit_scope는 {id}만 자리 표시자로 쓸 수 있습니다.
+    자리 표시자는 이름만 쓸 수 있고 서식 지정·변환 지정자는 쓸 수 없습니다."""
     issues = _template_issues("conventions.tag_format", conventions.tag_format, _TAG_FIELDS)
     issues.extend(
         _template_issues("conventions.commit_scope", conventions.commit_scope, _SCOPE_FIELDS)
@@ -341,20 +343,39 @@ def _conventions_issues(conventions: Conventions) -> list[ValidationIssue]:
 
 
 def _template_issues(loc: str, template: str, allowed: frozenset[str]) -> list[ValidationIssue]:
+    """허용된 이름의, 이름만 쓴 자리 표시자만 통과합니다.
+
+    서식 지정(`{id:{x}}`, `{id:>6}`)이나 변환 지정자(`{id!r}`)가 붙으면 `{id}`·`{version}`
+    밖의 자리 표시자로 봅니다. 검증이 통과시키면 `tag_format.format`이 `ValueError`·`KeyError`로
+    끝나거나 다른 값을 만들므로, 여기서 invalid-template으로 막습니다.
+    """
     try:
-        names = {name for _, name, _, _ in Formatter().parse(template) if name is not None}
+        fields = [
+            (name, format_spec, conversion)
+            for _, name, format_spec, conversion in Formatter().parse(template)
+            if name is not None
+        ]
     except ValueError as e:
         return [_issue("invalid-template", loc, f"템플릿을 읽을 수 없습니다: {e}")]
-    outside = names - allowed
-    if not outside:
-        return []
-    return [
-        _issue(
-            "invalid-template",
-            loc,
-            f"쓸 수 있는 자리 표시자는 {sorted(allowed)}뿐입니다: {sorted(outside)}",
-        )
-    ]
+    outside = {name for name, _, _ in fields} - allowed
+    if outside:
+        return [
+            _issue(
+                "invalid-template",
+                loc,
+                f"쓸 수 있는 자리 표시자는 {sorted(allowed)}뿐입니다: {sorted(outside)}",
+            )
+        ]
+    decorated = {name for name, format_spec, conversion in fields if format_spec or conversion}
+    if decorated:
+        return [
+            _issue(
+                "invalid-template",
+                loc,
+                f"자리 표시자는 이름만 쓸 수 있습니다(서식·변환 지정자 불가): {sorted(decorated)}",
+            )
+        ]
+    return []
 
 
 def _rule_issues(rules: list[ImplicitRule]) -> list[ValidationIssue]:

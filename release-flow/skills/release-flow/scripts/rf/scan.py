@@ -21,7 +21,7 @@ from typing import TypeAlias, TypeVar
 
 import tomli_w
 
-from rf.errors import ManifestParseError
+from rf.errors import ManifestParseError, VersionFormatError
 from rf.gitq import Git
 from rf.manifests import (
     MANIFEST_KINDS,
@@ -43,6 +43,7 @@ from rf.spec import (
     VersionSpec,
     effective_key,
 )
+from rf.versions import check_version_format
 
 _MAX_BYTES = 1024 * 1024
 # 이름이 "."로 시작하는 디렉터리도 들어가지 않습니다. .claude-plugin은 발견이 plugin.json만 직접 봅니다.
@@ -189,8 +190,9 @@ def _read_manifests(directory: Path) -> list[tuple[ManifestKind, str | None]]:
 def _parsed(text: str | None, read: Callable[[str], _T], fallback: _T) -> _T:
     """매니페스트 하나의 내용을 read로 읽습니다. 내용이 없거나 파싱에 실패하면 fallback.
 
-    거울·선언된 의존을 모을 때는 실패한 매니페스트가 기여하지 않을 뿐입니다. 정본의 실패는
-    호출자가 manifest-unreadable 질문으로 따로 알립니다.
+    발견에서 정본 후보를 고를 때, 그리고 정본의 이름과 선언된 의존을 모을 때 씁니다. 병합에서
+    파싱에 실패한 매니페스트는 이미 `_scan_current`(정본)·`_scan_mirrors`(보조)가 질문으로
+    알렸으므로 여기서는 그 매니페스트가 기여하지 않을 뿐입니다.
     """
     if text is None:
         return fallback
@@ -249,7 +251,7 @@ def _scan_unit(
     )
     if baseline_mismatch is not None:
         mismatches.append(baseline_mismatch)
-    mirrors, mirror_values = _scan_mirrors(unit, manifests)
+    mirrors, mirror_values, unreadable = _scan_mirrors(unit, manifests)
     version = unit.version.model_copy(
         update={"current": current, "baseline": baseline, "mirrors": mirrors}
     )
@@ -257,7 +259,7 @@ def _scan_unit(
         current=current, mirror_values=mirror_values, package_name=_package_name(unit, source)
     )
     merged = unit.model_copy(update={"status": "existing", "version": version})
-    return _UnitScan(merged, tuple(manifests), facts, tuple(mismatches), tuple(questions))
+    return _UnitScan(merged, tuple(manifests), facts, tuple(mismatches), (*questions, *unreadable))
 
 
 def _unit_dir(root: Path, unit: Unit) -> Path:
@@ -273,7 +275,12 @@ def _manifest_found(root: Path, unit: Unit) -> bool:
 
 
 def _scan_current(unit: Unit, text: str | None) -> tuple[str | None, list[OpenQuestion]]:
-    """버전 파일에서 현재 버전을 읽습니다. 못 읽으면 None과 manifest-unreadable 질문."""
+    """버전 파일에서 현재 버전을 읽습니다. 못 읽으면 None과 manifest-unreadable 질문.
+
+    버전 문자열이 이 도구가 올리거나 비교할 수 없는 형식(PEP 440이 아니거나 release가
+    네 자리 이상)이어도 읽지 못한 것으로 봅니다. 여기서 한 번 막아 뒤의 계획 계산이
+    예외로 멈추지 않습니다 (C8).
+    """
     file, key = unit.version.file, effective_key(unit)
     if file is None or key is None:
         return None, [_unreadable(unit, "version.file이나 key가 정해지지 않았습니다")]
@@ -285,6 +292,10 @@ def _scan_current(unit: Unit, text: str | None) -> tuple[str | None, list[OpenQu
         return None, [_unreadable(unit, f"{file}을(를) 파싱할 수 없습니다: {e}")]
     if value is None:
         return None, [_unreadable(unit, f"{file}에 문자열 키 {key}이(가) 없습니다")]
+    try:
+        check_version_format(value)
+    except VersionFormatError as e:
+        return None, [_unreadable(unit, f"{file}의 버전 {value!r}을(를) 쓸 수 없습니다: {e}")]
     return value, []
 
 
@@ -303,16 +314,35 @@ def _package_name(unit: Unit, text: str | None) -> str | None:
 
 def _scan_mirrors(
     unit: Unit, manifests: _Manifests
-) -> tuple[list[FileKey], tuple[MirrorValue, ...]]:
-    """정본이 아닌 4종 중 기본 키가 있는 것을 다시 계산합니다. 저작 mirrors는 버립니다."""
+) -> tuple[list[FileKey], tuple[MirrorValue, ...], list[OpenQuestion]]:
+    """정본이 아닌 4종 중 기본 키가 있는 것을 미러로 다시 계산합니다. 저작 mirrors는 버립니다.
+
+    파싱에 실패한 보조 매니페스트는 미러가 될 수 없고 정본과 같은지도 비교할 수 없으므로
+    조용히 넘기지 않고 `manifest-unreadable` 질문으로 알립니다 (C8).
+    """
     mirrors: list[FileKey] = []
     values: list[MirrorValue] = []
+    questions: list[OpenQuestion] = []
     for kind, text in manifests:
-        value = None if kind.file == unit.version.file else _version_at(kind, text)
+        if kind.file == unit.version.file:
+            continue
+        try:
+            value = None if text is None else read_value(text, kind.file, kind.key)
+        except ManifestParseError as e:
+            questions.append(_unreadable_mirror(unit, kind, e))
+            continue
         if value is not None:
             mirrors.append(FileKey(file=kind.file, key=kind.key))
             values.append(MirrorValue(file=kind.file, key=kind.key, value=value))
-    return mirrors, tuple(values)
+    return mirrors, tuple(values), questions
+
+
+def _unreadable_mirror(unit: Unit, kind: ManifestKind, error: ManifestParseError) -> OpenQuestion:
+    message = (
+        f"{unit.id}의 보조 매니페스트 {kind.file}을(를) 읽을 수 없어 {kind.key} 값이 "
+        f"정본과 같은지 비교하지 못했습니다: {error}"
+    )
+    return OpenQuestion(code="manifest-unreadable", unit=unit.id, message=message)
 
 
 def _merge_baseline(
