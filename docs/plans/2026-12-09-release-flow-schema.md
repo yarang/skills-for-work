@@ -1,0 +1,126 @@
+# release-flow 구조 명세 스키마 v1 (확정)
+
+새 독립 플러그인 `release-flow`의 중심 계약입니다. 두 모드(기존·신규)가 모두 이 명세를 거쳐 같은 계획표를 만듭니다. 흐름은 `2026-12-09-release-flow-modes.mmd`를 봅니다.
+
+## 1. 범위
+
+- **독립 플러그인**으로 만듭니다. 개발 저장소가 아닌 문서·교재 저장소에도 씁니다.
+- **1차는 계획 출력까지**입니다. 파일 생성, 버전 올림, 커밋, 태그, 푸시는 하지 않습니다(2차 이후).
+- 모드는 둘입니다.
+  - `existing`: 매니페스트를 스캔해 단위·의존·버전을 추정하고 계획표를 냅니다.
+  - `new`: 질의로 구조를 설계해 명세를 저작하고, 구조안과 계획표를 냅니다.
+- 신규 모드가 하지 않는 일: 기술 스택·단위 내부 설계(architect의 영역), 파일·폴더 생성(2차).
+- 과분할을 막기 위해 **"단위 1개"를 정당한 결과**로 둡니다. 쪼개는 근거(변경 이유, 배포 단위, 독립 버전)를 대지 못하면 합칩니다.
+
+## 2. 파일
+
+저장소 루트의 `release-flow.toml` 한 개입니다. 읽기 전용인 1차에서는 추정 필드를 파일에 쓰지 않고 계획 출력 때 계산합니다. 파일에는 저작값만 남습니다.
+
+## 3. 스키마
+
+```toml
+schema = 1
+
+[project]
+name = "skills-for-work"
+root = "."
+
+# 저장소 전체 규칙. 단위가 개별로 덮어쓰지 않는다.
+[conventions]
+version_scheme   = "semver"
+pre_1_0_breaking = "minor"                 # 0.x에서 계약이 깨지면 올리는 자리
+tag_format       = "{id}-v{version}"
+changelog        = "CHANGELOG.md"          # 단위 path 기준 상대 경로
+commit_scope     = "{id}"                  # 한 커밋 한 단위의 스코프 이름
+
+[[units]]
+id     = "work-standards"                  # 논리 이름. 태그·스코프·의존 참조의 기준
+path   = "developer"                       # 실제 디렉터리 (id와 달라도 됨)
+kind   = "plugin"                          # 선택. 표시용 라벨이며 로직에 쓰지 않는다
+status = "existing"                        # existing | planned
+
+  [units.version]
+  file     = ".claude-plugin/plugin.json"  # path 기준 상대. 버전 정본
+  key      = "version"
+  initial  = "0.1.0"                       # planned 전용
+  current  = "0.6.0"                       # 선택. 있으면 스캔 결과와 대조만 한다
+  baseline = "work-standards-v0.6.0"       # 선택. 태그 또는 커밋
+  mirrors  = []                            # 선택. 같은 버전이 적힌 다른 위치 [{file,key}]
+
+  [units.contract]                         # 선택. 없으면 bump 수준을 사람이 고른다
+  public = ["skills/*/SKILL.md", "agents/*.md", "hooks/*"]
+
+  [units.check]
+  verify = "scripts/verify.sh"             # 계획표의 '검증' 열
+
+  [[units.depends_on]]
+  unit  = "shared"
+  range = ">=0.2.0 <0.3"
+  via   = "implicit"                       # declared(매니페스트) | implicit(규칙·직접 선언)
+  note  = "dev-workflow ⑧-1이 review-packet 스킬을 참조"
+
+# 저장소 밖 의존. 올림 대상이 아니라 소비자 범위 검사에만 쓴다.
+[[externals]]
+id  = "llm-adapters"
+ref = "git+https://.../libs-py@llm-adapters-v0.1.3"
+
+# 암묵 참조 규칙 (옵트인)
+[[implicit_rules]]
+name    = "skill-ref"
+files   = ["**/*.md", "**/hooks/**"]
+pattern = '(?P<unit>[a-z-]+):[a-z-]+'      # 캡처 그룹 unit이 단위 id와 일치할 때만 의존으로 간주
+```
+
+## 4. 필드 소유권 (재스캔 병합 규칙)
+
+필드 종류가 소유자를 정합니다. 단위·필드에 `origin`·`locked` 표지를 두지 않습니다.
+
+| 소유 | 필드 | 재스캔 때 |
+|---|---|---|
+| 스캔(추정) | `version.current`, `version.baseline`, `version.mirrors`, 매니페스트에 선언된 `depends_on`(`via = "declared"`) | 항상 다시 계산해 덮어씀 |
+| 저작(사람) | `id`, `path`, `kind`, `version.file/key`, `contract`, `check`, `via = "implicit"`인 `depends_on`, `implicit_rules`, `conventions` | 건드리지 않음 |
+
+- 추정값과 저작값이 어긋나면(예: 명세의 의존 범위와 매니페스트의 실제 범위) 덮어쓰지 않고 **불일치로 보고**합니다.
+- `status = "planned"` 단위는 스캔할 대상이 없으므로 전부 저작값입니다. 스캔이 그 `path`에서 매니페스트를 발견하면 `existing`으로 바뀌고 추정 필드는 스캔이 채웁니다. 신규 모드에서 기존 모드로 넘어가는 경로가 이 규칙 하나로 처리됩니다.
+
+## 5. 매니페스트 판별 (1차 내장 4종)
+
+스캔은 단위 `path`의 파일명으로 판별합니다. `kind`로 추정하지 않습니다(같은 `pyproject.toml`이 라이브러리일 수도 서비스일 수도 있음).
+
+| 파일 | 키 |
+|---|---|
+| `.claude-plugin/plugin.json` | `version` |
+| `package.json` | `version` |
+| `pyproject.toml` | `project.version` |
+| `Cargo.toml` | `package.version` |
+
+신규 모드에서는 이 4종 중 하나를 고르면 `version.file/key` 기본값이 채워집니다. 4종에 없으면 `version.file/key`를 직접 적습니다. 내장 표를 늘리지 않고 범위 밖 매니페스트를 받는 방법입니다.
+
+## 6. 불변식과 필드
+
+| 불변식 | 쓰는 필드 |
+|---|---|
+| 제공자 먼저 | `depends_on` → 위상 정렬, 순환 검출 |
+| 소비자 범위 검증 | `depends_on.range` ↔ 제공자 버전(현재·제안) |
+| 버전 정본은 한 곳 | `version.file/key` ↔ `mirrors` 값 비교 |
+| 한 커밋 한 단위 | `conventions.commit_scope`, `path` |
+| 코드는 바뀌고 버전은 그대로면 경고 | `baseline` 이후 `path` diff ↔ 현재 버전 |
+
+계획표 열의 출처: 단위·순서는 `id`와 위상 정렬, 현재→제안은 스캔된 버전과 `contract`, 선행은 `depends_on`, 검증은 `check.verify`, 마무리는 `conventions`.
+
+## 7. 결정 기록
+
+| # | 결정 | 근거 |
+|---|---|---|
+| D1 | 필드 종류별 소유권 고정, `origin` 삭제 | 한 단위 안에서 `current`는 추정, `contract`는 저작인 경우가 흔해 필드 종류가 자동으로 구분함 |
+| D2 | 루트 `release-flow.toml` 하나 | 전체 순서를 한눈에 보는 것이 스킬의 가치. 조각이면 그래프마다 모아야 함 |
+| D3 | `kind`는 선택 라벨, 매니페스트는 파일명 판별(4종) | `kind`로 정본을 추정하면 틀림. 4종 밖은 `version.file/key` 직접 지정 |
+| D4 | 형식은 TOML | 스크립트가 표준 라이브러리(`tomllib`)만으로 읽고 주석이 가능 |
+| D5 | `id`와 `path` 분리 | 디렉터리명과 플러그인명이 다른 경우를 이름 변경 없이 흡수 |
+| D6 | 암묵 의존은 `implicit_rules`로 옵트인 | 선언된 의존만 기본으로 믿어 범용성과 정확성을 유지 |
+
+## 8. 남은 일 (스키마 밖)
+
+- 스킬 구성: SKILL.md + 스크립트(`units`, `graph`, `impact`), 질의 절차(신규 모드).
+- 계획표 출력 형식과 `dev-workflow` 작업 분해표와의 호환 확인.
+- 2차: 스캐폴딩, bump·커밋·태그 실행. 푸시·게시는 범위 밖.
