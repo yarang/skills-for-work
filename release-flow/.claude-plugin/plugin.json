@@ -1,0 +1,9 @@
+{
+  "name": "release-flow",
+  "version": "0.1.0",
+  "description": "여러 단위(디렉터리)로 된 저장소의 릴리스 계획을 세우는 읽기 전용 스킬. 구조 명세(release-flow.toml)나 매니페스트 스캔에서 의존 그래프·영향·불변식 5개를 계산해 어느 것부터 올려야 하는지 plan.json과 마크다운 계획표로 내고, 새 프로젝트는 질의로 구조를 설계합니다.",
+  "author": {
+    "name": "yarang"
+  },
+  "license": "MIT"
+}

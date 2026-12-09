@@ -27,6 +27,7 @@ The core structure is **roles as agents, knowledge as skills**. Each plugin spli
 | [`book-writer`](book-writer/) | Six-stage pipeline for hands-on IT books: story → content → outline → draft → review → done, with human approval gates | 5 | 5 |
 | [`shared`](shared/) | Review packets and runners for external reviewer models (Antigravity, EXAONE) | — | 1 |
 | [`file-locator`](file-locator/) | Finds files for `@@name` markers in your prompt (by file name and by content) and adds their paths as context | — | — |
+| [`release-flow`](release-flow/) | Release planning for multi-unit repos. Reads `release-flow.toml` or scans manifests, checks dependency order and invariants, and prints a plan table (order, version bumps, tags). Designs the structure of a new project through questions | — | 1 |
 
 `work-standards` and `book-writer` use `shared` for external review, so install it with them.
 
@@ -66,6 +67,10 @@ claude plugin install book-writer@skills-for-work
 
 ```bash
 claude plugin install file-locator@skills-for-work
+```
+
+```bash
+claude plugin install release-flow@skills-for-work
 ```
 
 Plugins install to user scope by default. Add `--scope project` to share one through the repo's `.claude/settings.json`, or `--scope local` to keep it to this checkout only.
@@ -123,6 +128,7 @@ MIT — see [LICENSE](LICENSE).
 | [`book-writer`](book-writer/) | 실습형 IT 교재를 스토리 → 내용 → 구조 → 집필 → 검토 → 완료 6단계로 진행. 사람 승인 관문 포함 | 5 | 5 |
 | [`shared`](shared/) | 외부 리뷰 모델(Antigravity, EXAONE)용 검토 꾸러미와 실행기 | — | 1 |
 | [`file-locator`](file-locator/) | 프롬프트의 `@@이름` 표식으로 관련 파일(이름 일치·본문 언급)을 찾아 경로를 맥락에 넣음 | — | — |
+| [`release-flow`](release-flow/) | 여러 단위로 된 저장소의 릴리스 계획. `release-flow.toml`이나 매니페스트 스캔에서 의존 순서·불변식을 검사해 순서·버전·태그 계획표를 내고, 새 프로젝트는 질의로 구조를 설계 | — | 1 |
 
 `work-standards`와 `book-writer`는 외부 검토에 `shared`를 쓰므로 함께 설치합니다.
 
@@ -162,6 +168,10 @@ claude plugin install book-writer@skills-for-work
 
 ```bash
 claude plugin install file-locator@skills-for-work
+```
+
+```bash
+claude plugin install release-flow@skills-for-work
 ```
 
 기본 설치 범위는 user입니다. 저장소의 `.claude/settings.json`으로 팀과 함께 쓰려면 `--scope project`를, 이 작업 폴더에서만 쓰려면 `--scope local`을 붙입니다.
