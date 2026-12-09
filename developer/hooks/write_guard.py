@@ -264,7 +264,9 @@ def protected_entries(path, session_toplevel, target_toplevel):
     with open(path, "r", encoding="utf-8", errors="replace") as handle:
         for line in handle:
             entry = _normalize_entry(line.strip(), session_toplevel)
-            if entry in ("", "."):
+            if not entry:
+                continue  # 빈 줄·# 주석은 보호 항목이 아닙니다.
+            if entry == ".":
                 protect_all = True
                 continue
             entries.append(entry)

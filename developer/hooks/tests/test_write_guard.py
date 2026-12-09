@@ -143,6 +143,21 @@ class H1TestCase(support.HookTestCase):
         self.protect("\n# 행 밖 잠금 파일\n./src/calc.py\n\ntests/spec/\n")
         self.assert_deny(support.run_hook(support.WRITE_GUARD, self.write_input(self.fixture("src/calc.py"))))
         self.assert_deny(support.run_hook(support.WRITE_GUARD, self.write_input(self.fixture("tests/spec/test_x.py"))))
+        # 주석·빈 줄은 전체 보호가 아닙니다: 보호 밖 경로는 허용입니다.
+        self.assert_allow(support.run_hook(support.WRITE_GUARD, self.write_input(self.fixture("src/other.py"))))
+
+    def test_comment_only_file_protects_nothing(self):
+        self.protect("# 주석만 있는 목록\n\n")
+        self.assert_allow(support.run_hook(support.WRITE_GUARD, self.write_input(self.fixture("src/calc.py"))))
+
+    def test_comment_line_does_not_protect_unlisted_paths(self):
+        self.protect("# 행 밖 잠금 파일\ntests/test_add.py\n")
+        self.assert_allow(support.run_hook(support.WRITE_GUARD, self.write_input(self.fixture("src/calc.py"))))
+        self.assert_deny(support.run_hook(support.WRITE_GUARD, self.write_input(self.fixture("tests/test_add.py"))))
+
+    def test_dot_entry_still_protects_everything(self):
+        self.protect("# 전체 보호\n.\n")
+        self.assert_deny(support.run_hook(support.WRITE_GUARD, self.write_input(self.fixture("src/calc.py"))))
 
     def test_does_not_apply_to_tester(self):
         # H1은 developer 전용입니다. tester의 새 파일은 H2 정책(새 파일 허용)으로 판정합니다.
