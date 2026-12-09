@@ -5,7 +5,7 @@
 ## 1. 범위
 
 - **독립 플러그인**으로 만듭니다. 개발 저장소가 아닌 문서·교재 저장소에도 씁니다.
-- **1차는 계획 출력까지**입니다. 파일 생성, 버전 올림, 커밋, 태그, 푸시는 하지 않습니다(2차 이후).
+- **1차는 계획 출력까지**입니다. 파일 생성, 버전 올림, 커밋, 태그, 푸시는 하지 않습니다(2차 이후). 예외: 신규 모드는 질의 승인 뒤 `release-flow.toml` 한 파일만 씁니다(D13, `2026-12-09-release-flow-new-mode.md`).
 - 모드는 둘입니다.
   - `existing`: 매니페스트를 스캔해 단위·의존·버전을 추정하고 계획표를 냅니다.
   - `new`: 질의로 구조를 설계해 명세를 저작하고, 구조안과 계획표를 냅니다.
@@ -38,6 +38,7 @@ id     = "work-standards"                  # 논리 이름. 태그·스코프·�
 path   = "developer"                       # 실제 디렉터리 (id와 달라도 됨)
 kind   = "plugin"                          # 선택. 표시용 라벨이며 로직에 쓰지 않는다
 status = "existing"                        # existing | planned
+why    = "플러그인마다 배포·설치가 따로라서"     # 선택. 분리 근거(신규 모드 질의 결과). 과분할을 되돌릴 근거
 
   [units.version]
   file     = ".claude-plugin/plugin.json"  # path 기준 상대. 버전 정본
@@ -78,7 +79,7 @@ pattern = '(?P<unit>[a-z-]+):[a-z-]+'      # 캡처 그룹 unit이 단위 id와 
 | 소유 | 필드 | 재스캔 때 |
 |---|---|---|
 | 스캔(추정) | `version.current`, `version.baseline`, `version.mirrors`, 매니페스트에 선언된 `depends_on`(`via = "declared"`) | 항상 다시 계산해 덮어씀 |
-| 저작(사람) | `id`, `path`, `kind`, `version.file/key`, `contract`, `check`, `via = "implicit"`인 `depends_on`, `implicit_rules`, `conventions` | 건드리지 않음 |
+| 저작(사람) | `id`, `path`, `kind`, `why`, `version.file/key`, `contract`, `check`, `via = "implicit"`인 `depends_on`, `implicit_rules`, `conventions` | 건드리지 않음 |
 
 - 추정값과 저작값이 어긋나면(예: 명세의 의존 범위와 매니페스트의 실제 범위) 덮어쓰지 않고 **불일치로 보고**합니다.
 - `status = "planned"` 단위는 스캔할 대상이 없으므로 전부 저작값입니다. 스캔이 그 `path`에서 매니페스트를 발견하면 `existing`으로 바뀌고 추정 필드는 스캔이 채웁니다. 신규 모드에서 기존 모드로 넘어가는 경로가 이 규칙 하나로 처리됩니다.
@@ -118,6 +119,7 @@ pattern = '(?P<unit>[a-z-]+):[a-z-]+'      # 캡처 그룹 unit이 단위 id와 
 | D4 | 형식은 TOML | 스크립트가 표준 라이브러리(`tomllib`)만으로 읽고 주석이 가능 |
 | D5 | `id`와 `path` 분리 | 디렉터리명과 플러그인명이 다른 경우를 이름 변경 없이 흡수 |
 | D6 | 암묵 의존은 `implicit_rules`로 옵트인 | 선언된 의존만 기본으로 믿어 범용성과 정확성을 유지 |
+| D12 | 단위에 선택적 저작 필드 `why` 추가 (개정) | 분리 근거가 질의 뒤에 사라지면 과분할을 되돌릴 근거가 없음 |
 
 ## 8. 남은 일 (스키마 밖)
 
