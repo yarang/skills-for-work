@@ -14,7 +14,12 @@ import support
 STATE_DIR = ".work-standards"
 
 
-def skill_input(cwd, agent_type="work-standards:developer", skill="work-standards:python-standards", success=True):
+def skill_input(
+    cwd,
+    agent_type="work-standards:developer",
+    skill="work-standards:python-standards",
+    success=True,
+):
     """PostToolUse(Skill) 입력을 만듭니다(P0 실측 R3의 입력·응답 모양)."""
     return support.hook_input(
         cwd,
@@ -35,7 +40,9 @@ class SkillLogTestCase(support.HookTestCase):
             return [json.loads(line) for line in handle if line.strip()]
 
     def test_records_one_line_with_all_fields(self):
-        proc = support.run_hook(support.SKILL_LOG, skill_input(self.repo, success=False))
+        proc = support.run_hook(
+            support.SKILL_LOG, skill_input(self.repo, success=False)
+        )
         self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", "replace"))
         self.assertEqual(proc.stdout, b"")
 
@@ -57,21 +64,31 @@ class SkillLogTestCase(support.HookTestCase):
 
     def test_does_not_record_main_conversation(self):
         # agent_type 키가 없는 입력은 기록하지 않습니다(P0 실측 R2).
-        proc = support.run_hook(support.SKILL_LOG, skill_input(self.repo, agent_type=None))
+        proc = support.run_hook(
+            support.SKILL_LOG, skill_input(self.repo, agent_type=None)
+        )
         self.assertEqual(proc.returncode, 0)
-        self.assertFalse(os.path.exists(os.path.join(self.repo, STATE_DIR, "skill-log.jsonl")))
+        self.assertFalse(
+            os.path.exists(os.path.join(self.repo, STATE_DIR, "skill-log.jsonl"))
+        )
 
     def test_ignores_non_skill_tools(self):
         data = support.hook_input(
             self.repo,
             "Edit",
-            {"file_path": os.path.join(self.repo, "src/calc.py"), "old_string": "a", "new_string": "b"},
+            {
+                "file_path": os.path.join(self.repo, "src/calc.py"),
+                "old_string": "a",
+                "new_string": "b",
+            },
             agent_type="work-standards:developer",
             event="PostToolUse",
             tool_response={"success": True},
         )
         support.run_hook(support.SKILL_LOG, data)
-        self.assertFalse(os.path.exists(os.path.join(self.repo, STATE_DIR, "skill-log.jsonl")))
+        self.assertFalse(
+            os.path.exists(os.path.join(self.repo, STATE_DIR, "skill-log.jsonl"))
+        )
 
     def test_missing_fields_are_null(self):
         data = skill_input(self.repo)
@@ -87,7 +104,9 @@ class BoundaryCheckIntegrationTestCase(support.HookTestCase):
 
     def test_skill_log_is_invisible_to_boundary_check(self):
         snapshot = os.path.join(self.base, "h6.snap")  # 저장소 밖에 둡니다.
-        taken = support.run_bash(["bash", support.BOUNDARY_CHECK, "snapshot", snapshot], cwd=self.repo)
+        taken = support.run_bash(
+            ["bash", support.BOUNDARY_CHECK, "snapshot", snapshot], cwd=self.repo
+        )
         self.assertEqual(taken.returncode, 0, taken.stderr.decode("utf-8", "replace"))
 
         logged = support.run_hook(support.SKILL_LOG, skill_input(self.repo))
@@ -97,8 +116,12 @@ class BoundaryCheckIntegrationTestCase(support.HookTestCase):
         status = support.git(self.repo, "status", "--porcelain")
         self.assertNotIn(STATE_DIR, status)
 
-        checked = support.run_bash(["bash", support.BOUNDARY_CHECK, "check", snapshot], cwd=self.repo)
-        self.assertEqual(checked.returncode, 0, checked.stdout.decode("utf-8", "replace"))
+        checked = support.run_bash(
+            ["bash", support.BOUNDARY_CHECK, "check", snapshot], cwd=self.repo
+        )
+        self.assertEqual(
+            checked.returncode, 0, checked.stdout.decode("utf-8", "replace")
+        )
         output = checked.stdout.decode("utf-8", "replace")
         self.assertIn("변경 0건", output)
         self.assertIn("위반 0건", output)
@@ -117,17 +140,23 @@ class WorktreeStateTestCase(support.HookTestCase):
     def test_writes_to_coordinator_state(self):
         # (c) 조정자 작업 트리(repo)에 .work-standards/ 가 이미 있으면 거기에 쌓입니다.
         # (왜: 곧 버려질 격리 worktree에 기록이 흩어지지 않게 합니다.)
-        support.write_file(os.path.join(self.repo, ".work-standards", ".gitignore"), "*\n")
+        support.write_file(
+            os.path.join(self.repo, ".work-standards", ".gitignore"), "*\n"
+        )
         proc = support.run_hook(support.SKILL_LOG, skill_input(self.worktree))
         self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", "replace"))
-        self.assertTrue(os.path.isfile(os.path.join(self.repo, STATE_DIR, "skill-log.jsonl")))
+        self.assertTrue(
+            os.path.isfile(os.path.join(self.repo, STATE_DIR, "skill-log.jsonl"))
+        )
         self.assertFalse(os.path.exists(os.path.join(self.worktree, STATE_DIR)))
 
     def test_falls_back_to_nearest_toplevel(self):
         # 아무 후보에도 .work-standards/ 가 없으면 세션 toplevel(여기서는 worktree)에 만듭니다.
         proc = support.run_hook(support.SKILL_LOG, skill_input(self.worktree))
         self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", "replace"))
-        self.assertTrue(os.path.isfile(os.path.join(self.worktree, STATE_DIR, "skill-log.jsonl")))
+        self.assertTrue(
+            os.path.isfile(os.path.join(self.worktree, STATE_DIR, "skill-log.jsonl"))
+        )
         self.assertFalse(os.path.exists(os.path.join(self.repo, STATE_DIR)))
 
 

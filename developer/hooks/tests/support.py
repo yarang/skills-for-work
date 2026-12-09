@@ -18,7 +18,9 @@ HOOKS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN_ROOT = os.path.dirname(HOOKS_DIR)
 WRITE_GUARD = os.path.join(HOOKS_DIR, "write_guard.py")
 SKILL_LOG = os.path.join(HOOKS_DIR, "skill_log.py")
-BOUNDARY_CHECK = os.path.join(PLUGIN_ROOT, "skills", "dev-workflow", "scripts", "boundary-check.sh")
+BOUNDARY_CHECK = os.path.join(
+    PLUGIN_ROOT, "skills", "dev-workflow", "scripts", "boundary-check.sh"
+)
 
 # 판정 함수의 단위 검사(casefold 비교 등)를 위해 모듈을 임포트할 수 있게 합니다.
 sys.path.insert(0, HOOKS_DIR)
@@ -34,7 +36,14 @@ PROMPT_ID = "9e18c5b0-0c1d-4eb1-969f-9dc05d6a23a6"
 TRANSCRIPT_PATH = "/tmp/work-standards-hook-test/transcript.jsonl"
 
 
-def hook_input(cwd, tool_name, tool_input, agent_type=DEVELOPER, event="PreToolUse", tool_response=None):
+def hook_input(
+    cwd,
+    tool_name,
+    tool_input,
+    agent_type=DEVELOPER,
+    event="PreToolUse",
+    tool_response=None,
+):
     """hook 입력을 만듭니다.
 
     agent_type=None이면 메인 대화처럼 agent_type·agent_id 키 자체를 뺍니다(P0 실측 R2).
@@ -56,7 +65,9 @@ def hook_input(cwd, tool_name, tool_input, agent_type=DEVELOPER, event="PreToolU
         data["agent_type"] = agent_type
     if event == "PostToolUse":
         data["duration_ms"] = 5
-        data["tool_response"] = tool_response if tool_response is not None else {"success": True}
+        data["tool_response"] = (
+            tool_response if tool_response is not None else {"success": True}
+        )
     return data
 
 
@@ -78,7 +89,9 @@ def run_hook(script_path, data, env=None):
 
 
 def run_bash(args, cwd):
-    return subprocess.run(args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+    return subprocess.run(
+        args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60
+    )
 
 
 def git(repo, *args):
@@ -91,7 +104,9 @@ def git(repo, *args):
         timeout=60,
     )
     if proc.returncode != 0:
-        raise AssertionError("git %s 실패: %s" % (" ".join(args), proc.stderr.decode("utf-8", "replace")))
+        raise AssertionError(
+            "git %s 실패: %s" % (" ".join(args), proc.stderr.decode("utf-8", "replace"))
+        )
     return proc.stdout.decode("utf-8")
 
 
@@ -145,7 +160,14 @@ def make_repo(base, name, files):
 
 
 def commit_all(repo):
-    flags = ["-c", "user.email=test@example.com", "-c", "user.name=tester", "-c", "commit.gpgsign=false"]
+    flags = [
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "user.name=tester",
+        "-c",
+        "commit.gpgsign=false",
+    ]
     git(repo, *(flags + ["add", "-A"]))
     git(repo, *(flags + ["commit", "-q", "-m", "fixture"]))
 
@@ -170,7 +192,12 @@ class HookTestCase(unittest.TestCase):
         return hook_input(
             cwd or self.repo,
             "Edit",
-            {"file_path": path, "old_string": "a", "new_string": "b", "replace_all": False},
+            {
+                "file_path": path,
+                "old_string": "a",
+                "new_string": "b",
+                "replace_all": False,
+            },
             agent_type=agent_type,
         )
 
