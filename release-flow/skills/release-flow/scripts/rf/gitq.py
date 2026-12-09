@@ -1,0 +1,160 @@
+"""git 호출 (설계서 C7). git 호출은 이 모듈에만 둡니다.
+
+명령은 리스트로 넘기고 `shell=True`를 쓰지 않습니다. 모든 호출에
+`-C <repo>`, `-c core.quotepath=off`를 붙이고 `timeout=60`을 겁니다.
+`-`로 시작하거나 NUL·개행이 든 rev·path는 git을 부르기 전에 `GitError`로 거절합니다.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+from typing import Protocol
+
+from rf.errors import GitError, GitUnavailableError
+
+_TIMEOUT_SECONDS = 60
+_COMMON_OPTIONS = ("-c", "core.quotepath=off")
+_FORBIDDEN_CHARS = ("\0", "\n")
+_REV_NOT_FOUND = 1
+_COMMIT_SUFFIX = "^{commit}"
+
+
+class Git(Protocol):
+    """scan·impact가 쓰는 메서드만 담은 계약."""
+
+    def head(self) -> str: ...
+
+    def tags(self) -> list[str]:
+        """정렬된 태그 목록."""
+        ...
+
+    def rev_exists(self, rev: str) -> bool: ...
+
+    def changed_files(self, base: str, path: str) -> list[str]:
+        """저장소 기준 posix, 정렬, base..HEAD."""
+        ...
+
+    def show(self, rev: str, file: str) -> str | None:
+        """그 rev에 파일이 없으면 None."""
+        ...
+
+
+class SubprocessGit:
+    """Git 구현. 명령은 리스트로 넘기고 shell=True를 쓰지 않습니다."""
+
+    def __init__(self, repo: Path, executable: str = "git") -> None:
+        self._repo = repo
+        self._executable = executable
+
+    def head(self) -> str:
+        return self._run("rev-parse", "HEAD").strip()
+
+    def tags(self) -> list[str]:
+        return sorted(_lines(self._run("tag", "--list")))
+
+    def rev_exists(self, rev: str) -> bool:
+        _check_rev(rev)
+        result = self._execute("rev-parse", "--verify", "--quiet", rev + _COMMIT_SUFFIX)
+        if result.returncode == 0:
+            return True
+        if result.returncode == _REV_NOT_FOUND:
+            return False
+        raise _failed(self._executable, result, "rev-parse", "--verify", rev)
+
+    def changed_files(self, base: str, path: str) -> list[str]:
+        _check_rev(base)
+        _check_path(path)
+        output = self._run(
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "--no-ext-diff",
+            base,
+            "HEAD",
+            "--",
+            path,
+        )
+        return sorted(_lines(output))
+
+    def show(self, rev: str, file: str) -> str | None:
+        _check_rev(rev)
+        _check_path(file)
+        result = self._execute("show", f"{rev}:{file}")
+        if result.returncode == 0:
+            return result.stdout
+        if not self.rev_exists(rev):
+            raise _failed(self._executable, result, "show", f"{rev}:{file}")
+        return None
+
+    def _execute(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return _git(self._executable, self._repo, *args)
+
+    def _run(self, *args: str) -> str:
+        result = self._execute(*args)
+        if result.returncode != 0:
+            raise _failed(self._executable, result, *args)
+        return result.stdout
+
+
+def open_git(repo: Path, executable: str = "git") -> Git:
+    """저장소가 아니거나 git이 없으면 GitUnavailableError."""
+    git = SubprocessGit(repo, executable)
+    result = _git(executable, repo, "rev-parse", "--git-dir")
+    if result.returncode != 0:
+        raise GitUnavailableError(f"git 저장소가 아닙니다: {repo} ({_stderr(result)})")
+    return git
+
+
+# ── subprocess 호출 ──
+
+
+def _git(executable: str, repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """git을 한 번 부릅니다. 못 찾으면 GitUnavailableError, 시간 초과면 GitError."""
+    command = [executable, "-C", str(repo), *_COMMON_OPTIONS, *args]
+    try:
+        return subprocess.run(
+            command,
+            capture_output=True,
+            timeout=_TIMEOUT_SECONDS,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+    except subprocess.TimeoutExpired as e:
+        raise GitError(f"git {args[0]}이(가) {_TIMEOUT_SECONDS}초 안에 끝나지 않았습니다") from e
+    except OSError as e:
+        raise GitUnavailableError(f"git을 실행할 수 없습니다: {executable!r} ({e})") from e
+
+
+def _failed(executable: str, result: subprocess.CompletedProcess[str], *args: str) -> GitError:
+    detail = _stderr(result) or f"종료 코드 {result.returncode}"
+    return GitError(f"git {' '.join(args)} 실패({executable}): {detail}")
+
+
+def _stderr(result: subprocess.CompletedProcess[str]) -> str:
+    return result.stderr.strip()
+
+
+# ── 인자 검증 ──
+
+
+def _check_rev(rev: str) -> None:
+    """빈 값, '-'로 시작하는 값, NUL·개행이 든 값은 옵션 주입·인자 분할로 이어지므로 거절합니다."""
+    _check_path(rev)
+    if rev.startswith("-"):
+        raise GitError(f"rev는 '-'로 시작할 수 없습니다: {rev!r}")
+
+
+def _check_path(path: str) -> None:
+    """빈 값이나 NUL·개행이 든 값을 거절합니다. 개행은 한 줄짜리 출력을 쪼갭니다."""
+    if not path:
+        raise GitError("git 인자가 비어 있습니다")
+    for char in _FORBIDDEN_CHARS:
+        if char in path:
+            raise GitError(f"git 인자에 NUL이나 개행을 쓸 수 없습니다: {path!r}")
+
+
+def _lines(text: str) -> list[str]:
+    """git의 한 줄짜리 출력을 줄로 나눕니다. 유니코드 줄 구분자(U+2028 등)는 경로의 일부입니다."""
+    return [line for line in text.split("\n") if line]

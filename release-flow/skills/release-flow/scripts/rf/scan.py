@@ -1,0 +1,503 @@
+"""스캔과 소유권 병합 (설계서 C8, 계약 보완 A8·A9).
+
+발견(`infer_spec`)은 저장소를 정렬된 순서로 걸어 저작 필드만 든 명세를 만듭니다.
+병합(`merge_scan`)은 스키마 §4의 소유권 규칙대로 스캔 소유 필드를 다시 계산합니다.
+저작값과 다르면 덮어쓰지 않고 `Mismatch`로, 읽을 수 없으면 `OpenQuestion`으로 알립니다.
+직렬화(`to_toml`)는 None·빈 배열·빈 표인 키를 뺍니다. 기본값이 있는 필드는 다시 읽으면
+원래대로 채워집니다.
+어느 함수도 저장소에 쓰지 않습니다.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import stat as stat_module
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
+from fnmatch import fnmatchcase
+from pathlib import Path
+from typing import TypeAlias, TypeVar
+
+import tomli_w
+
+from rf.errors import ManifestParseError
+from rf.gitq import Git
+from rf.manifests import (
+    MANIFEST_KINDS,
+    DeclaredDep,
+    ManifestKind,
+    declared_dependencies,
+    normalize_name,
+    read_package_name,
+    read_value,
+)
+from rf.report import Mismatch, OpenQuestion
+from rf.spec import (
+    Dependency,
+    FileKey,
+    ImplicitRule,
+    Project,
+    Spec,
+    Unit,
+    VersionSpec,
+    effective_key,
+)
+
+_MAX_BYTES = 1024 * 1024
+# 이름이 "."로 시작하는 디렉터리도 들어가지 않습니다. .claude-plugin은 발견이 plugin.json만 직접 봅니다.
+_EXCLUDED_DIR_NAMES = frozenset({"node_modules", "__pycache__", "target", "dist", "build"})
+_ROOT = "."
+_OUTSIDE_ID = re.compile(r"[^a-z0-9._-]")
+# (매니페스트 종류, 내용). 읽지 못한 파일은 내용이 None입니다.
+_Manifests: TypeAlias = "Sequence[tuple[ManifestKind, str | None]]"
+_T = TypeVar("_T")
+
+
+@dataclass(frozen=True, slots=True)
+class MirrorValue:
+    file: str
+    key: str
+    value: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class UnitFacts:
+    current: str | None
+    mirror_values: tuple[MirrorValue, ...]
+    package_name: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ScanResult:
+    spec: Spec  # 병합된 메모리 명세 (파일에 쓰지 않음)
+    facts: dict[str, UnitFacts]  # existing 단위 id → 사실
+    mismatches: list[Mismatch]
+    questions: list[OpenQuestion]
+
+
+@dataclass(frozen=True, slots=True)
+class _UnitScan:
+    """한 단위의 병합 중간 결과. facts는 existing 단위에만 있습니다."""
+
+    unit: Unit
+    manifests: _Manifests  # 단위 디렉터리의 4종 (있는 것만)
+    facts: UnitFacts | None
+    mismatches: tuple[Mismatch, ...] = ()
+    questions: tuple[OpenQuestion, ...] = ()
+
+
+def infer_spec(repo: Path) -> tuple[Spec | None, list[OpenQuestion]]:
+    """단위가 없으면 (None, [...])."""
+    root = _absolute(repo)
+    questions: list[OpenQuestion] = []
+    units: list[Unit] = []
+    taken_ids: set[str] = set()
+    for directory in _unit_directories(root):
+        manifests = _read_manifests(directory)
+        if not manifests:
+            continue
+        source = next(
+            ((kind, text) for kind, text in manifests if _version_at(kind, text) is not None), None
+        )
+        if source is None:
+            questions.append(_key_missing(root, directory, manifests))
+            continue
+        kind, text = source
+        path = _relative(directory, root)
+        unit_id = _infer_id(root, kind, text, path, taken_ids)
+        taken_ids.add(unit_id)
+        units.append(Unit(id=unit_id, path=path, version=VersionSpec(file=kind.file, key=kind.key)))
+    if not units:
+        return None, questions
+    return Spec(project=Project(name=root.name), units=units), questions
+
+
+def merge_scan(spec: Spec, repo: Path, git: Git | None) -> ScanResult:
+    """스캔 소유 필드를 다시 계산해 명세에 덮어씁니다. 저작 필드는 그대로 둡니다."""
+    root = _absolute(repo)
+    tags = git.tags() if git is not None else ()
+    scans = [_scan_unit(root, spec, unit, git, tags) for unit in spec.units]
+    index = _name_index(scans)
+    unit_ids = {unit.id for unit in spec.units}
+    merged = [_merge_dependencies(root, spec, scan, index, unit_ids) for scan in scans]
+    return _scan_result(spec, merged)
+
+
+def to_toml(spec: Spec) -> str:
+    """tomli-w. None·빈 배열·빈 표를 제거(계약 보완 A9), "schema = 1"을 맨 앞에 둠."""
+    return tomli_w.dumps({"schema": 1, **_pruned_table(spec.model_dump())})
+
+
+def glob_match(rel: str, pattern: str) -> bool:
+    """단위 기준 상대 posix 경로 rel이 글롭 pattern에 맞는지 (계약 보완 A8)."""
+    if fnmatchcase(rel, pattern):
+        return True
+    return pattern.startswith("**/") and fnmatchcase(rel, pattern[3:])
+
+
+# ── 직렬화(to_toml) 보조 ──
+
+
+def _pruned_table(table: Mapping[str, object]) -> dict[str, object]:
+    """표에서 None·빈 배열·빈 표를 재귀적으로 뺀 복사본. 다 빠진 값은 키째 뺍니다."""
+    kept: dict[str, object] = {}
+    for key, value in table.items():
+        pruned = _pruned_value(value)
+        if pruned is not None:
+            kept[key] = pruned
+    return kept
+
+
+def _pruned_value(value: object) -> object:
+    """표와 배열은 정리한 뒤, 비었으면 None(뺄 값). 나머지 값은 그대로입니다."""
+    if isinstance(value, dict):
+        return _pruned_table(value) or None
+    if isinstance(value, list):
+        items = [_pruned_value(item) for item in value]
+        return [item for item in items if item is not None] or None
+    return value
+
+
+# ── 발견(infer_spec) 보조 ──
+
+
+def _unit_directories(root: Path) -> list[Path]:
+    """매니페스트를 확인할 디렉터리. 루트 단위는 저장소 전체를 뜻하므로 마지막, 나머지는 경로 순."""
+    directories = [directory for directory, _ in _walk(root)]
+    return sorted(directories, key=lambda directory: _root_last(_relative(directory, root)))
+
+
+def _root_last(path: str) -> tuple[bool, str]:
+    return path == _ROOT, path
+
+
+def _read_manifests(directory: Path) -> list[tuple[ManifestKind, str | None]]:
+    """directory의 4종 매니페스트를 우선순위대로. 있는 파일만 담고, 읽지 못한 파일은 text가 None.
+
+    plugin.json은 `.claude-plugin`의 부모가 단위 경로이므로 다른 3종과 같은 기준으로
+    `directory/.claude-plugin/plugin.json`을 봅니다. `.claude-plugin` 안의 다른 파일은 보지 않습니다.
+    """
+    found: list[tuple[ManifestKind, str | None]] = []
+    for kind in MANIFEST_KINDS:
+        path = directory / kind.file
+        if path.is_file():
+            found.append((kind, _read_text(path)))
+    return found
+
+
+def _parsed(text: str | None, read: Callable[[str], _T], fallback: _T) -> _T:
+    """매니페스트 하나의 내용을 read로 읽습니다. 내용이 없거나 파싱에 실패하면 fallback.
+
+    거울·선언된 의존을 모을 때는 실패한 매니페스트가 기여하지 않을 뿐입니다. 정본의 실패는
+    호출자가 manifest-unreadable 질문으로 따로 알립니다.
+    """
+    if text is None:
+        return fallback
+    try:
+        return read(text)
+    except ManifestParseError:
+        return fallback
+
+
+def _version_at(kind: ManifestKind, text: str | None) -> str | None:
+    """그 종류의 기본 키 값. 파싱에 실패하면 None(키가 있는지 확인할 수 없음)."""
+    return _parsed(text, lambda content: read_value(content, kind.file, kind.key), None)
+
+
+def _key_missing(root: Path, directory: Path, manifests: _Manifests) -> OpenQuestion:
+    path = _relative(directory, root)
+    files = ", ".join(kind.file for kind, _ in manifests)
+    message = f"{path}의 매니페스트에 버전 키가 없어 단위로 보지 않습니다: {files}"
+    return OpenQuestion(code="version-key-missing", unit=path, message=message)
+
+
+def _infer_id(
+    root: Path, source: ManifestKind, text: str | None, path: str, taken_ids: set[str]
+) -> str:
+    """정본 매니페스트 이름에서 id를 만듭니다. 비었거나 겹치면 path에서 만듭니다."""
+    name = "" if text is None else read_package_name(text, source.file) or ""
+    candidate = _OUTSIDE_ID.sub("-", normalize_name(name)) if name else ""
+    if candidate and candidate not in taken_ids:
+        return candidate
+    if path == _ROOT:
+        return normalize_name(root.name)
+    return path.replace("/", "-")
+
+
+# ── 병합(merge_scan): 단위 하나의 스캔 소유 필드 ──
+
+
+def _scan_unit(
+    root: Path, spec: Spec, unit: Unit, git: Git | None, tags: Sequence[str]
+) -> _UnitScan:
+    """existing 단위(매니페스트를 발견한 planned 단위 포함)의 status·current·baseline·mirrors를 채웁니다."""
+    if unit.status == "planned" and not _manifest_found(root, unit):
+        return _UnitScan(unit, (), None)
+    directory = _unit_dir(root, unit)
+    manifests = _read_manifests(directory)
+    source = _read_text(directory / unit.version.file) if unit.version.file is not None else None
+    current, questions = _scan_current(unit, source)
+    mismatches: list[Mismatch] = []
+    authored = unit.version.current
+    if authored is not None and current is not None and authored != current:
+        mismatches.append(
+            Mismatch(unit=unit.id, field="version.current", authored=authored, scanned=current)
+        )
+    baseline, baseline_mismatch = _merge_baseline(
+        unit, current, spec.conventions.tag_format, git, tags
+    )
+    if baseline_mismatch is not None:
+        mismatches.append(baseline_mismatch)
+    mirrors, mirror_values = _scan_mirrors(unit, manifests)
+    version = unit.version.model_copy(
+        update={"current": current, "baseline": baseline, "mirrors": mirrors}
+    )
+    facts = UnitFacts(
+        current=current, mirror_values=mirror_values, package_name=_package_name(unit, source)
+    )
+    merged = unit.model_copy(update={"status": "existing", "version": version})
+    return _UnitScan(merged, tuple(manifests), facts, tuple(mismatches), tuple(questions))
+
+
+def _unit_dir(root: Path, unit: Unit) -> Path:
+    return root / unit.path
+
+
+def _manifest_found(root: Path, unit: Unit) -> bool:
+    """planned 단위의 path에 version.file(없으면 4종 중 하나)이 있는지."""
+    directory = _unit_dir(root, unit)
+    if unit.version.file is not None:
+        return (directory / unit.version.file).is_file()
+    return any((directory / kind.file).is_file() for kind in MANIFEST_KINDS)
+
+
+def _scan_current(unit: Unit, text: str | None) -> tuple[str | None, list[OpenQuestion]]:
+    """버전 파일에서 현재 버전을 읽습니다. 못 읽으면 None과 manifest-unreadable 질문."""
+    file, key = unit.version.file, effective_key(unit)
+    if file is None or key is None:
+        return None, [_unreadable(unit, "version.file이나 key가 정해지지 않았습니다")]
+    if text is None:
+        return None, [_unreadable(unit, f"{file}이(가) 없거나 읽을 수 없습니다")]
+    try:
+        value = read_value(text, file, key)
+    except ManifestParseError as e:
+        return None, [_unreadable(unit, f"{file}을(를) 파싱할 수 없습니다: {e}")]
+    if value is None:
+        return None, [_unreadable(unit, f"{file}에 문자열 키 {key}이(가) 없습니다")]
+    return value, []
+
+
+def _unreadable(unit: Unit, reason: str) -> OpenQuestion:
+    message = f"{unit.id}의 버전을 읽을 수 없습니다. {reason}"
+    return OpenQuestion(code="manifest-unreadable", unit=unit.id, message=message)
+
+
+def _package_name(unit: Unit, text: str | None) -> str | None:
+    """정본 매니페스트의 이름. 정본이 4종 밖이거나 이름이 없으면 None."""
+    file = unit.version.file
+    if file is None:
+        return None
+    return _parsed(text, lambda content: read_package_name(content, file), None)
+
+
+def _scan_mirrors(
+    unit: Unit, manifests: _Manifests
+) -> tuple[list[FileKey], tuple[MirrorValue, ...]]:
+    """정본이 아닌 4종 중 기본 키가 있는 것을 다시 계산합니다. 저작 mirrors는 버립니다."""
+    mirrors: list[FileKey] = []
+    values: list[MirrorValue] = []
+    for kind, text in manifests:
+        value = None if kind.file == unit.version.file else _version_at(kind, text)
+        if value is not None:
+            mirrors.append(FileKey(file=kind.file, key=kind.key))
+            values.append(MirrorValue(file=kind.file, key=kind.key, value=value))
+    return mirrors, tuple(values)
+
+
+def _merge_baseline(
+    unit: Unit, current: str | None, tag_format: str, git: Git | None, tags: Sequence[str]
+) -> tuple[str | None, Mismatch | None]:
+    """태그가 있으면 그 값, 없으면 존재하는 rev인 저작값, 아니면 None. git이 None이면 저작값 유지(Q2)."""
+    authored = unit.version.baseline
+    if git is None:
+        return authored, None
+    scanned = _scanned_baseline(unit, current, tag_format, git, tags)
+    if authored is None or scanned is None or scanned == authored:
+        return scanned, None
+    return scanned, Mismatch(
+        unit=unit.id, field="version.baseline", authored=authored, scanned=scanned
+    )
+
+
+def _scanned_baseline(
+    unit: Unit, current: str | None, tag_format: str, git: Git, tags: Sequence[str]
+) -> str | None:
+    if current is not None:
+        tag = tag_format.format(id=unit.id, version=current)
+        if tag in tags:
+            return tag
+    authored = unit.version.baseline
+    if authored is not None and git.rev_exists(authored):
+        return authored
+    return None
+
+
+# ── 병합(merge_scan): 의존 ──
+
+
+def _merge_dependencies(
+    root: Path,
+    spec: Spec,
+    scan: _UnitScan,
+    index: Mapping[str, list[str]],
+    unit_ids: set[str],
+) -> _UnitScan:
+    """declared 항목을 다시 계산하고 저작 implicit 항목을 둔 채 규칙으로 찾은 항목을 더합니다."""
+    if scan.facts is None:
+        return scan
+    unit = scan.unit
+    declared = _scan_declared(unit, scan.manifests, index)
+    implicit = [dependency for dependency in unit.depends_on if dependency.via == "implicit"]
+    pairs = {dependency.unit for dependency in declared + implicit}
+    additions = _rule_additions(root, spec, unit, unit_ids, pairs)
+    return replace(
+        scan,
+        unit=unit.model_copy(update={"depends_on": [*declared, *implicit, *additions]}),
+        mismatches=scan.mismatches + tuple(_range_mismatches(unit.id, implicit, declared)),
+    )
+
+
+def _scan_result(spec: Spec, scans: Sequence[_UnitScan]) -> ScanResult:
+    return ScanResult(
+        spec=spec.model_copy(update={"units": [scan.unit for scan in scans]}),
+        facts={scan.unit.id: scan.facts for scan in scans if scan.facts is not None},
+        mismatches=[mismatch for scan in scans for mismatch in scan.mismatches],
+        questions=[question for scan in scans for question in scan.questions],
+    )
+
+
+def _name_index(scans: Sequence[_UnitScan]) -> dict[str, list[str]]:
+    """정규화한 패키지 이름 → 단위 id 목록. 이름이 없는 단위는 들어가지 않습니다."""
+    index: dict[str, list[str]] = {}
+    for scan in scans:
+        name = None if scan.facts is None else scan.facts.package_name
+        if name is not None:
+            index.setdefault(normalize_name(name), []).append(scan.unit.id)
+    return index
+
+
+def _scan_declared(
+    unit: Unit, manifests: _Manifests, index: Mapping[str, list[str]]
+) -> list[Dependency]:
+    """4종 매니페스트에서 선언된 의존을 모읍니다. 다른 단 하나의 단위에 맞는 것만 쌍당 하나 둡니다."""
+    declared: list[Dependency] = []
+    seen: set[str] = set()
+    for kind, text in manifests:
+        for dependency in _dependencies(kind, text):
+            targets = [target for target in index.get(dependency.name, []) if target != unit.id]
+            if len(targets) == 1 and targets[0] not in seen:
+                seen.add(targets[0])
+                declared.append(Dependency(unit=targets[0], range=dependency.range, via="declared"))
+    return declared
+
+
+def _dependencies(kind: ManifestKind, text: str | None) -> list[DeclaredDep]:
+    """매니페스트 하나의 선언된 의존. 읽지 못했거나 파싱에 실패한 매니페스트는 기여하지 않습니다."""
+    return _parsed(text, lambda content: declared_dependencies(content, kind.file), [])
+
+
+def _range_mismatches(
+    unit_id: str, implicit: Sequence[Dependency], declared: Sequence[Dependency]
+) -> list[Mismatch]:
+    """저작 implicit 항목과 같은 쌍의 declared 범위가 다르면 불일치입니다. 두 항목 모두 남습니다."""
+    scanned = {dependency.unit: dependency.range for dependency in declared}
+    mismatches: list[Mismatch] = []
+    for dependency in implicit:
+        declared_range = scanned.get(dependency.unit)
+        if dependency.range is None or declared_range is None:
+            continue
+        if declared_range != dependency.range:
+            mismatches.append(
+                Mismatch(
+                    unit=unit_id,
+                    field="depends_on.range",
+                    authored=dependency.range,
+                    scanned=declared_range,
+                )
+            )
+    return mismatches
+
+
+def _rule_additions(
+    root: Path, spec: Spec, unit: Unit, unit_ids: set[str], pairs: set[str]
+) -> list[Dependency]:
+    """implicit_rules로 찾은 의존을 더합니다. 그 쌍의 항목이 이미 있으면 더하지 않습니다."""
+    additions: list[Dependency] = []
+    for rule in spec.implicit_rules:
+        pattern = re.compile(rule.pattern)
+        for rel, text in _rule_texts(_unit_dir(root, unit), rule):
+            for captured in _captured_units(pattern, text):
+                if captured in unit_ids and captured != unit.id and captured not in pairs:
+                    pairs.add(captured)
+                    additions.append(
+                        Dependency(unit=captured, via="implicit", note=f"rule:{rule.name}: {rel}")
+                    )
+    return additions
+
+
+def _rule_texts(directory: Path, rule: ImplicitRule) -> Iterator[tuple[str, str]]:
+    """규칙의 files 글롭에 맞는 파일을 경로 순으로 읽습니다(1 MiB 상한, UTF-8 errors="replace")."""
+    for rel, path in _walk_files(directory):
+        if any(glob_match(rel, pattern) for pattern in rule.files):
+            text = _read_text(path, errors="replace")
+            if text is not None:
+                yield rel, text
+
+
+def _captured_units(pattern: re.Pattern[str], text: str) -> Iterator[str]:
+    for match in pattern.finditer(text):
+        captured = match.group("unit")
+        if isinstance(captured, str):
+            yield captured
+
+
+# ── 파일 시스템 걷기와 읽기 ──
+
+
+def _walk(root: Path) -> Iterator[tuple[Path, list[str]]]:
+    """(디렉터리, 그 아래 파일 이름들). 제외 디렉터리는 들어가지 않습니다."""
+    for current, dir_names, file_names in os.walk(root):
+        dir_names[:] = [name for name in dir_names if _walkable(name)]
+        yield Path(current), file_names
+
+
+def _walkable(name: str) -> bool:
+    return not name.startswith(".") and name not in _EXCLUDED_DIR_NAMES
+
+
+def _walk_files(root: Path) -> list[tuple[str, Path]]:
+    """root 아래 파일을 (root 기준 상대 posix 경로, 경로)로 모아 경로 순으로 정렬합니다."""
+    files: list[tuple[str, Path]] = []
+    for directory, names in _walk(root):
+        files.extend((_relative(directory / name, root), directory / name) for name in names)
+    return sorted(files)
+
+
+def _read_text(path: Path, errors: str = "strict") -> str | None:
+    """1 MiB 넘거나 일반 파일이 아니거나 읽을 수 없으면 None. 규칙이 읽는 파일은 errors="replace"로 부릅니다."""
+    try:
+        status = path.stat()
+        if not stat_module.S_ISREG(status.st_mode) or status.st_size > _MAX_BYTES:
+            return None
+        return path.read_text(encoding="utf-8", errors=errors)
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _absolute(path: Path) -> Path:
+    return Path(os.path.abspath(path))
+
+
+def _relative(path: Path, base: Path) -> str:
+    return path.relative_to(base).as_posix()
