@@ -14,13 +14,13 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Literal
 
-from rf.errors import ManifestParseError, PrereleaseBumpError, RangeSyntaxError
+from rf.errors import ManifestParseError, PrereleaseBumpError, RangeSyntaxError, VersionFormatError
 from rf.gitq import Git
 from rf.manifests import read_value
 from rf.report import OpenQuestion
 from rf.scan import glob_match
 from rf.spec import Spec, Unit, effective_key
-from rf.versions import bump, range_contains
+from rf.versions import bump, check_version_format, range_contains
 
 logger = logging.getLogger(__name__)
 
@@ -188,10 +188,12 @@ def _contract_matched(unit: Unit, files: Sequence[str]) -> tuple[str, ...]:
 
 
 def _baseline_version(unit: Unit, baseline: str, git: Git) -> str | None:
-    """baseline 시점 매니페스트의 버전. 파일이 없거나 읽지 못하면 None입니다.
+    """baseline 시점 매니페스트의 버전. 파일이 없거나 읽지 못하거나 쓸 수 없는 형식이면 None입니다.
 
     None은 `changed_same_version`이 unverified로 보고합니다(C11). 여기서는 별도
-    질문을 내지 않고 원인은 로그에만 남깁니다.
+    질문을 내지 않고 원인은 로그에만 남깁니다. 쓸 수 없는 형식(PEP 440이 아니거나
+    release가 네 자리 이상)은 현재 버전을 읽을 때(rf.scan)와 같은 기준입니다. 여기서
+    막지 않으면 그 값을 비교하는 계획 계산이 예외로 멈춥니다.
     """
     file, key = unit.version.file, effective_key(unit)
     if file is None or key is None:
@@ -200,10 +202,18 @@ def _baseline_version(unit: Unit, baseline: str, git: Git) -> str | None:
     if text is None:
         return None
     try:
-        return read_value(text, file, key)
+        value = read_value(text, file, key)
+        if value is not None:
+            check_version_format(value)
     except ManifestParseError as e:
         logger.warning("%s의 baseline %s 매니페스트를 읽을 수 없습니다: %s", unit.id, baseline, e)
         return None
+    except VersionFormatError as e:
+        logger.warning(
+            "%s의 baseline %s 매니페스트 버전을 쓸 수 없습니다: %s", unit.id, baseline, e
+        )
+        return None
+    return value
 
 
 def _summary(files: Sequence[str], matched: Sequence[str]) -> str:

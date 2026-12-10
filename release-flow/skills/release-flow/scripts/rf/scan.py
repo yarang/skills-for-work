@@ -1,6 +1,7 @@
 """스캔과 소유권 병합 (설계서 C8, 계약 보완 A8·A9).
 
 발견(`infer_spec`)은 저장소를 정렬된 순서로 걸어 저작 필드만 든 명세를 만듭니다.
+추정한 id는 C5의 id 규칙에 맞고 서로 겹치지 않습니다.
 병합(`merge_scan`)은 스키마 §4의 소유권 규칙대로 스캔 소유 필드를 다시 계산합니다.
 저작값과 다르면 덮어쓰지 않고 `Mismatch`로, 읽을 수 없으면 `OpenQuestion`으로 알립니다.
 `implicit_rules[].pattern`은 신뢰하지 않는 입력이라 실행 시간 상한을 두고 `regex`로
@@ -56,7 +57,12 @@ RULE_TIMEOUT_SECONDS: float = 2.0
 # 이름이 "."로 시작하는 디렉터리도 들어가지 않습니다. .claude-plugin은 발견이 plugin.json만 직접 봅니다.
 _EXCLUDED_DIR_NAMES = frozenset({"node_modules", "__pycache__", "target", "dist", "build"})
 _ROOT = "."
+# C5: id는 ^[a-z0-9][a-z0-9._-]*$ 입니다. 알파벳 밖 문자는 "-"로 바꾸고, 첫 글자가 될 수 없는
+# "._-"는 앞에서 뗍니다.
 _OUTSIDE_ID = re.compile(r"[^a-z0-9._-]")
+_ID_SEPARATORS = "._-"
+# path에서도 id가 나오지 않을 때(디렉터리 이름이 "._-"뿐인 경우) 쓰는 바탕 말입니다.
+_ID_FALLBACK = "unit"
 # (매니페스트 종류, 내용). 읽지 못한 파일은 내용이 None입니다.
 _Manifests: TypeAlias = "Sequence[tuple[ManifestKind, str | None]]"
 _T = TypeVar("_T")
@@ -224,14 +230,47 @@ def _key_missing(root: Path, directory: Path, manifests: _Manifests) -> OpenQues
 def _infer_id(
     root: Path, source: ManifestKind, text: str | None, path: str, taken_ids: set[str]
 ) -> str:
-    """정본 매니페스트 이름에서 id를 만듭니다. 비었거나 겹치면 path에서 만듭니다."""
+    """정본 매니페스트 이름에서 id를 만듭니다. 비었거나 겹치면 path에서 만듭니다.
+
+    어느 쪽이든 C5의 id 규칙에 맞고 taken_ids와 겹치지 않습니다. 그래서 추정한 명세는
+    `validate_spec`의 invalid-id·duplicate-id에 걸리지 않습니다.
+    """
     name = "" if text is None else read_package_name(text, source.file) or ""
-    candidate = _OUTSIDE_ID.sub("-", normalize_name(name)) if name else ""
+    candidate = _as_id(normalize_name(name))
     if candidate and candidate not in taken_ids:
         return candidate
+    return _fresh_id(_as_id(_path_id(root, path)), taken_ids)
+
+
+def _path_id(root: Path, path: str) -> str:
+    """path에서 만든 id의 재료: "/"는 "-"로, 루트(".")면 저장소 디렉터리 이름입니다."""
     if path == _ROOT:
         return normalize_name(root.name)
     return path.replace("/", "-")
+
+
+def _as_id(raw: str) -> str:
+    """raw를 C5의 id 규칙에 맞춥니다: 소문자로, 알파벳 밖 문자는 "-", 앞의 "._-"는 뗍니다.
+
+    이름과 path가 같은 규칙을 거칩니다. 소문자로 바꾸는 것은 이름의 `normalize_name`과
+    루트 단위의 처리와 같습니다. 결과는 비어 있거나 id 규칙에 맞습니다.
+    """
+    return _OUTSIDE_ID.sub("-", raw.lower()).lstrip(_ID_SEPARATORS)
+
+
+def _fresh_id(base: str, taken_ids: set[str]) -> str:
+    """base를 바탕으로 taken_ids와 겹치지 않는 id를 만듭니다.
+
+    겹치면 "-2", "-3" …을 붙이고, base가 비었으면 `_ID_FALLBACK`을 씁니다. taken_ids가
+    유한하므로 반드시 끝나고, base가 id 규칙에 맞으면 결과도 맞습니다.
+    """
+    stem = base or _ID_FALLBACK
+    candidate = stem
+    number = 1
+    while candidate in taken_ids:
+        number += 1
+        candidate = f"{stem}-{number}"
+    return candidate
 
 
 # ── 병합(merge_scan): 단위 하나의 스캔 소유 필드 ──

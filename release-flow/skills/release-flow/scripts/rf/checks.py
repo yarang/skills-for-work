@@ -21,7 +21,7 @@ from rf.impact import UnitChange
 from rf.report import CheckName, CheckResult
 from rf.scan import UnitFacts
 from rf.spec import Dependency, Spec, Unit
-from rf.versions import canonical, check_range_syntax, range_contains
+from rf.versions import _same_version, canonical, check_range_syntax, range_contains
 
 # externals.ref 끝의 "-v<버전>"(C11). 버전 자리는 PEP 440으로 다시 검증합니다.
 _EXTERNAL_VERSION = re.compile(r"-v(?P<v>[0-9][0-9A-Za-z.+-]*)$")
@@ -100,7 +100,8 @@ def one_commit_one_unit(spec: Spec) -> list[CheckResult]:
 def changed_same_version(
     changes: Mapping[str, UnitChange], facts: Mapping[str, UnitFacts]
 ) -> list[CheckResult]:
-    """변경 파일이 있는데 baseline_version == current이면 warn, baseline_version이 None이면 unverified."""
+    """변경 파일이 있는데 baseline_version과 current가 PEP 440으로 같으면 warn(표기만
+    다른 같은 버전 포함), 비교할 값이 None이면 unverified."""
     failures = [
         failure
         for change in changes.values()
@@ -251,7 +252,7 @@ def _scope_warnings(commit_scope: str) -> list[CheckResult]:
 
 
 def _stale_version(change: UnitChange, facts: UnitFacts | None) -> CheckResult | None:
-    """변경 파일이 있는 단위의 버전 비교. 비교할 값이 없으면 unverified, 올라 있으면 None입니다."""
+    """변경 파일이 있는 단위의 버전 비교. 비교할 값이 없으면 unverified, 다른 버전이면 None입니다."""
     if not change.changed_files:
         return None
     if change.baseline_version is None:
@@ -261,7 +262,7 @@ def _stale_version(change: UnitChange, facts: UnitFacts | None) -> CheckResult |
     current = None if facts is None else facts.current
     if current is None:
         return _unverified(change.unit_id, "현재 버전을 읽을 수 없어 비교하지 못했습니다")
-    if change.baseline_version != current:
+    if not _same_version(change.baseline_version, current):
         return None
     return _result(
         "changed-same-version", "warn", change.unit_id, "코드가 바뀌었는데 버전이 그대로"

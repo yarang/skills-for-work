@@ -54,7 +54,7 @@ from rf.planmodel import (
 from rf.report import SEVERITY, CheckResult, Mismatch, OpenQuestion, QuestionCode, ValidationIssue
 from rf.scan import ScanResult, UnitFacts, infer_spec, merge_scan
 from rf.spec import Spec, Unit, effective_initial, parse_spec, validate_spec
-from rf.versions import bump, level_between, range_contains
+from rf.versions import _same_version, bump, level_between, range_contains
 
 __all__ = [
     "Level",
@@ -307,10 +307,18 @@ def _decide(
     levels: LevelsFile | None,
     pre_1_0_breaking: Literal["minor", "major"],
 ) -> _Change:
-    """이미 올린 행은 사실로, 나머지는 levels.json 규칙(C12)으로 수준을 정합니다."""
+    """이미 올린 행은 사실로, 나머지는 levels.json 규칙(C12)으로 수준을 정합니다.
+
+    「이미 올림」은 baseline 시점 버전과 현재 버전이 PEP 440으로 다를 때입니다. 표기만
+    다른 같은 버전("v0.2.2"와 "0.2.2")은 올리지 않은 변경 행입니다 (C13 규칙 5).
+    """
     current = None if facts is None else facts.current
     baseline_version = change.baseline_version
-    if baseline_version is not None and current is not None and baseline_version != current:
+    if (
+        baseline_version is not None
+        and current is not None
+        and not _same_version(baseline_version, current)
+    ):
         return _bumped(unit, change, baseline_version, current)
     entry = None if levels is None else levels.levels.get(unit.id)
     if entry is None:

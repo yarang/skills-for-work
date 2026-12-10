@@ -142,20 +142,27 @@ def parse_spec(text: str) -> Spec:
 
 
 def validate_spec(spec: Spec) -> list[ValidationIssue]:
-    """의미 검사. 순환은 여기서 보지 않습니다(graph가 봄)."""
+    """의미 검사. 순환은 여기서 보지 않습니다(graph가 봄).
+
+    id는 units와 externals가 한 이름공간을 씁니다(C5 unknown-unit). 형식과 중복 검사가
+    둘 다에 같은 규칙으로 적용되고, 한쪽의 id가 다른 쪽과 같아도 중복입니다.
+    """
     issues: list[ValidationIssue] = []
     if spec.project.root != _SUPPORTED_ROOT:
         root = spec.project.root
         issues.append(
             _issue("unsupported-root", "project.root", f'root는 "."만 지원합니다: {root!r}')
         )
-    known_ids = {unit.id for unit in spec.units} | {external.id for external in spec.externals}
-    repeated_ids = _repeated(unit.id for unit in spec.units)
+    all_ids = [unit.id for unit in spec.units] + [external.id for external in spec.externals]
+    known_ids = set(all_ids)
+    repeated_ids = _repeated(all_ids)
     repeated_paths = _repeated(_normalize_path(unit.path) for unit in spec.units)
     for index, unit in enumerate(spec.units):
         issues.extend(
             _unit_issues(f"units[{index}]", unit, known_ids, repeated_ids, repeated_paths)
         )
+    for index, external in enumerate(spec.externals):
+        issues.extend(_id_issues(f"externals[{index}]", external.id, repeated_ids))
     issues.extend(_conventions_issues(spec.conventions))
     issues.extend(_rule_issues(spec.implicit_rules))
     return issues
@@ -233,13 +240,7 @@ def _identity_issues(
     prefix: str, unit: Unit, repeated_ids: set[str], repeated_paths: set[str]
 ) -> list[ValidationIssue]:
     """id 형식과 중복, path의 중복과 안전성."""
-    issues: list[ValidationIssue] = []
-    if _ID.fullmatch(unit.id) is None:
-        issues.append(_issue("invalid-id", f"{prefix}.id", f"id 형식이 아닙니다: {unit.id!r}"))
-    if unit.id in repeated_ids:
-        issues.append(
-            _issue("duplicate-id", f"{prefix}.id", f"같은 id가 둘 이상 있습니다: {unit.id!r}")
-        )
+    issues = _id_issues(prefix, unit.id, repeated_ids)
     if _normalize_path(unit.path) in repeated_paths:
         issues.append(
             _issue(
@@ -247,6 +248,18 @@ def _identity_issues(
             )
         )
     issues.extend(_unsafe_path_issues(f"{prefix}.path", unit.path))
+    return issues
+
+
+def _id_issues(prefix: str, entity_id: str, repeated_ids: set[str]) -> list[ValidationIssue]:
+    """id의 형식과 중복. units와 externals가 같은 규칙을 쓰므로 loc의 앞부분(prefix)만 다릅니다."""
+    issues: list[ValidationIssue] = []
+    if _ID.fullmatch(entity_id) is None:
+        issues.append(_issue("invalid-id", f"{prefix}.id", f"id 형식이 아닙니다: {entity_id!r}"))
+    if entity_id in repeated_ids:
+        issues.append(
+            _issue("duplicate-id", f"{prefix}.id", f"같은 id가 둘 이상 있습니다: {entity_id!r}")
+        )
     return issues
 
 
@@ -271,7 +284,7 @@ def _version_file_issues(prefix: str, unit: Unit) -> list[ValidationIssue]:
             _issue("missing-version-file", file_loc, "existing 단위에는 version.file이 필요합니다")
         ]
     if unit.status == "existing" and effective_key(unit) is None:
-        message = f"버전 키를 정할 수 없습니다. key가 없고 {unit.version.file!r}은(는) 알려진 매니페스트입니다."
+        message = f"버전 키를 정할 수 없습니다. key가 없고 {unit.version.file!r}은(는) 알려진 매니페스트가 아닙니다."
         return [_issue("missing-version-file", f"{prefix}.version.key", message)]
     return []
 

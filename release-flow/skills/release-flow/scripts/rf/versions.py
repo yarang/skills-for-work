@@ -100,6 +100,17 @@ def _parse_version(text: str) -> Version:
         raise VersionFormatError(f"PEP 440 버전이 아닙니다: {text!r}") from e
 
 
+def _same_version(first: str, second: str) -> bool:
+    """두 버전이 PEP 440으로 같은지. 표기만 다른 값("v0.2.2"와 "0.2.2")은 같습니다.
+
+    「같은 버전」의 뜻을 한 곳에 둡니다. C11의 changed-same-version과 C13 규칙 5의
+    「이미 올림」 판정이 문자열을 그대로 비교하면 표기가 다른 같은 버전을 놓칩니다.
+    못 읽으면 `canonical`과 같은 VersionFormatError입니다(들어오는 값은 경계에서
+    이미 검증했습니다).
+    """
+    return canonical(first) == canonical(second)
+
+
 def _parse_range(text: str) -> SpecifierSet:
     """정규화한 뒤 SpecifierSet으로 읽습니다. 빈 문자열이면 읽을 수 없는 범위입니다."""
     normalized = normalize_range(text)
