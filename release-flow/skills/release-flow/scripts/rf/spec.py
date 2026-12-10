@@ -15,6 +15,7 @@ from pathlib import PurePosixPath
 from string import Formatter
 from typing import Literal
 
+import regex  # type: ignore[import-untyped]  # py.typed 없이 배포됨
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from rf.errors import RangeSyntaxError, SpecError, VersionFormatError
@@ -379,12 +380,17 @@ def _template_issues(loc: str, template: str, allowed: frozenset[str]) -> list[V
 
 
 def _rule_issues(rules: list[ImplicitRule]) -> list[ValidationIssue]:
+    """패턴을 `regex`로 컴파일해 보고 (A20) `unit` 이름 그룹이 있는지 봅니다.
+
+    실행도 `regex`로 하므로(rf.scan) 검증도 같은 엔진으로 합니다. `regex.error`는 `re.error`의
+    하위 클래스가 아니어서 따로 잡습니다.
+    """
     issues: list[ValidationIssue] = []
     for index, rule in enumerate(rules):
         loc = f"implicit_rules[{index}].pattern"
         try:
-            compiled = re.compile(rule.pattern)
-        except re.error as e:
+            compiled = regex.compile(rule.pattern)
+        except regex.error as e:
             issues.append(_issue("invalid-pattern", loc, f"정규식을 컴파일할 수 없습니다: {e}"))
             continue
         if "unit" not in compiled.groupindex:

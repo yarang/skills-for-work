@@ -27,8 +27,9 @@ QuestionCode = Literal[
     "manifest-unreadable",  # unverified  명세 단위의 버전 파일이 없거나, 파싱 실패이거나, 키가 없음
     "git-unavailable",  # unverified
     "new-mode",  # unverified  명세도 매니페스트도 없음
+    "rule-timeout",  # unverified  implicit 규칙이 시간 상한을 넘겨 그 단위의 남은 파일에 적용하지 못함
 ]
-# C3 주석대로 warn 9개, unverified 4개입니다. 잘못된 키는 mypy가, 누락은 인수 테스트가 잡습니다.
+# C3 주석대로 warn 9개, unverified 5개입니다(A22). 잘못된 키는 mypy가, 누락은 인수 테스트가 잡습니다.
 SEVERITY: Mapping[QuestionCode, Severity] = MappingProxyType(
     {
         "level-needs-estimate": "warn",
@@ -44,6 +45,7 @@ SEVERITY: Mapping[QuestionCode, Severity] = MappingProxyType(
         "manifest-unreadable": "unverified",
         "git-unavailable": "unverified",
         "new-mode": "unverified",
+        "rule-timeout": "unverified",
     }
 )
 

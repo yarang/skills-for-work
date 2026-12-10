@@ -450,7 +450,13 @@ def test_severity_mapping_is_fixed_as_contract_comment() -> None:
         "version-key-missing",
         "external-version-unknown",
     }
-    unverified = {"no-baseline", "manifest-unreadable", "git-unavailable", "new-mode"}
+    unverified = {
+        "no-baseline",
+        "manifest-unreadable",
+        "git-unavailable",
+        "new-mode",
+        "rule-timeout",
+    }
     severity = dict(report.SEVERITY)
     assert {code for code, value in severity.items() if value == "warn"} == warn
     assert {code for code, value in severity.items() if value == "unverified"} == unverified

@@ -3,6 +3,9 @@
 발견(`infer_spec`)은 저장소를 정렬된 순서로 걸어 저작 필드만 든 명세를 만듭니다.
 병합(`merge_scan`)은 스키마 §4의 소유권 규칙대로 스캔 소유 필드를 다시 계산합니다.
 저작값과 다르면 덮어쓰지 않고 `Mismatch`로, 읽을 수 없으면 `OpenQuestion`으로 알립니다.
+`implicit_rules[].pattern`은 신뢰하지 않는 입력이라 실행 시간 상한을 두고 `regex`로
+실행합니다(ReDoS 방어, A20·A21). 시간을 넘긴 규칙은 그 단위의 남은 파일에 적용하지 않고
+`rule-timeout` 질문으로 알립니다.
 직렬화(`to_toml`)는 None·빈 배열·빈 표인 키를 뺍니다. 기본값이 있는 필드는 다시 읽으면
 원래대로 채워집니다.
 어느 함수도 저장소에 쓰지 않습니다.
@@ -19,6 +22,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import TypeAlias, TypeVar
 
+import regex  # type: ignore[import-untyped]  # py.typed 없이 배포됨
 import tomli_w
 
 from rf.errors import ManifestParseError, VersionFormatError
@@ -46,6 +50,9 @@ from rf.spec import (
 from rf.versions import check_version_format
 
 _MAX_BYTES = 1024 * 1024
+# implicit 규칙 하나가 파일 하나를 검사할 수 있는 시간(초)입니다 (ReDoS 방어, A21). 실행 중에
+# 바꿀 수 있는 값이라 Final이 아니고, 쓰는 쪽은 호출 시점에 이 전역을 읽습니다.
+RULE_TIMEOUT_SECONDS: float = 2.0
 # 이름이 "."로 시작하는 디렉터리도 들어가지 않습니다. .claude-plugin은 발견이 plugin.json만 직접 봅니다.
 _EXCLUDED_DIR_NAMES = frozenset({"node_modules", "__pycache__", "target", "dist", "build"})
 _ROOT = "."
@@ -390,11 +397,12 @@ def _merge_dependencies(
     declared = _scan_declared(unit, scan.manifests, index)
     implicit = [dependency for dependency in unit.depends_on if dependency.via == "implicit"]
     pairs = {dependency.unit for dependency in declared + implicit}
-    additions = _rule_additions(root, spec, unit, unit_ids, pairs)
+    additions, questions = _rule_additions(root, spec, unit, unit_ids, pairs)
     return replace(
         scan,
         unit=unit.model_copy(update={"depends_on": [*declared, *implicit, *additions]}),
         mismatches=scan.mismatches + tuple(_range_mismatches(unit.id, implicit, declared)),
+        questions=scan.questions + tuple(questions),
     )
 
 
@@ -461,19 +469,38 @@ def _range_mismatches(
 
 def _rule_additions(
     root: Path, spec: Spec, unit: Unit, unit_ids: set[str], pairs: set[str]
-) -> list[Dependency]:
-    """implicit_rules로 찾은 의존을 더합니다. 그 쌍의 항목이 이미 있으면 더하지 않습니다."""
+) -> tuple[list[Dependency], list[OpenQuestion]]:
+    """implicit_rules로 찾은 의존을 더합니다. 그 쌍의 항목이 이미 있으면 더하지 않습니다.
+
+    규칙 하나가 파일 하나를 `RULE_TIMEOUT_SECONDS` 안에 다 검사하지 못하면 그 단위에서 그 규칙을
+    남은 파일에 적용하지 않습니다(단위·규칙당 한 번만 기다립니다, A21). 그때까지 찾은 의존은
+    실제로 매치한 것이므로 그대로 두고, 다른 규칙과 다른 단위는 계속 처리합니다.
+    """
     additions: list[Dependency] = []
+    questions: list[OpenQuestion] = []
     for rule in spec.implicit_rules:
-        pattern = re.compile(rule.pattern)
+        pattern = regex.compile(rule.pattern)
         for rel, text in _rule_texts(_unit_dir(root, unit), rule):
-            for captured in _captured_units(pattern, text):
+            captured_units, timed_out = _captured_units(pattern, text)
+            for captured in captured_units:
                 if captured in unit_ids and captured != unit.id and captured not in pairs:
                     pairs.add(captured)
                     additions.append(
                         Dependency(unit=captured, via="implicit", note=f"rule:{rule.name}: {rel}")
                     )
-    return additions
+            if timed_out:
+                questions.append(_rule_timeout(unit, rule, rel))
+                break
+    return additions, questions
+
+
+def _rule_timeout(unit: Unit, rule: ImplicitRule, rel: str) -> OpenQuestion:
+    """규칙이 파일 하나를 시간 안에 다 검사하지 못했다는 질문(unverified, A21)."""
+    message = (
+        f"{unit.id}의 implicit 규칙 {rule.name}이(가) {rel}을(를) "
+        f"{RULE_TIMEOUT_SECONDS:g}초 안에 검사하지 못해 이 단위의 남은 파일에는 적용하지 않았습니다"
+    )
+    return OpenQuestion(code="rule-timeout", unit=unit.id, message=message)
 
 
 def _rule_texts(directory: Path, rule: ImplicitRule) -> Iterator[tuple[str, str]]:
@@ -485,11 +512,22 @@ def _rule_texts(directory: Path, rule: ImplicitRule) -> Iterator[tuple[str, str]
                 yield rel, text
 
 
-def _captured_units(pattern: re.Pattern[str], text: str) -> Iterator[str]:
-    for match in pattern.finditer(text):
-        captured = match.group("unit")
-        if isinstance(captured, str):
-            yield captured
+def _captured_units(pattern: regex.Pattern[str], text: str) -> tuple[list[str], bool]:
+    """text에서 `unit` 이름 그룹 값을 순서대로 모읍니다.
+
+    시간을 넘기면 거기까지 찾은 값과 True를 돌려줍니다(ReDoS 방어, A21). `TimeoutError`는
+    `finditer`의 이터레이션 전체에 누적되는 상한이 넘었다는 뜻입니다. 상한은 import 때
+    값이 굳지 않도록 호출 시점에 모듈 전역에서 읽습니다.
+    """
+    found: list[str] = []
+    try:
+        for match in pattern.finditer(text, timeout=RULE_TIMEOUT_SECONDS):
+            captured = match.group("unit")
+            if isinstance(captured, str):
+                found.append(captured)
+    except TimeoutError:
+        return found, True
+    return found, False
 
 
 # ── 파일 시스템 걷기와 읽기 ──
