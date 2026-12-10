@@ -944,9 +944,9 @@ tester가 행 1에서 모호하다고 보고한 항목을 메인 대화가 확�
 | A13 | `^` 범위 | `^`는 매니페스트에서 읽은 선언 범위에서만 경고(`범위 해석 불가`)입니다. 명세의 `depends_on.range`에 쓰면 `invalid-range` 오류(종료 2)입니다. Q3와 행 6 문구를 이렇게 읽습니다 |
 | A14 | 템플릿 검증 | `tag_format`·`commit_scope`에서 서식 지정(`{id:...}`)과 변환 지정자(`{id!r}`)는 `invalid-template` 오류입니다 |
 | A15 | git | 모든 git 호출에 `-c core.fsmonitor=false`를 붙입니다. 경로 기준은 `--repo`입니다(하위 디렉터리면 `rev-parse --show-prefix`로 보정). 커밋 없는 저장소는 `plan.head`가 null입니다 |
-| A16 | `manifest-unreadable` | 정본뿐 아니라 파싱에 실패한 보조 매니페스트와 PEP 440이 아닌 버전도 이 질문으로 알립니다(단위 지정, unverified) |
+| A16 | `manifest-unreadable` | 정본의 파싱 실패와 정본 버전의 PEP 440 위반, 보조 매니페스트의 파싱 실패를 이 질문으로 알립니다(단위 지정, unverified). 보조 매니페스트 값의 형식은 검사하지 않습니다(A23에서 정정) |
 | A17 | `rf.versions` | 공개 함수 `check_version_format(text) -> None`(실패 시 `VersionFormatError`, 네 자리 release 포함)이 추가됐습니다 |
-| A18 | 알려진 제한 | (ReDoS는 A19~A22로 해소됨) `impact._baseline_version`이 읽은 baseline 시점 버전이 쓸 수 없는 형식이면 트레이스백이 납니다. 둘 다 후속 과제입니다 |
+| A18 | 알려진 제한 | (ReDoS는 A19~A22, `impact._baseline_version`의 비PEP 440 버전은 A24로 해소됨) 남은 제한은 저작 baseline이 `-`로 시작하면 종료 3인 점과 심볼릭 링크 추적입니다 |
 
 ### ReDoS 방어 (2026-12-10, 사용자 승인: `regex` 패키지 추가)
 
@@ -956,3 +956,13 @@ tester가 행 1에서 모호하다고 보고한 항목을 메인 대화가 확�
 | A20 | 정규식 엔진 | `implicit_rules[].pattern`은 표준 `re`가 아니라 `regex`로 컴파일하고 실행합니다. `validate_spec`도 `regex.compile`로 검사합니다(구문 오류·`unit` 그룹 없음은 기존대로 `invalid-pattern`) |
 | A21 | 시간 상한 | 규칙·파일 한 쌍의 매칭마다 `timeout=2.0`초를 씁니다(`rf/scan.py`의 상수 `RULE_TIMEOUT_SECONDS`). `TimeoutError`가 나면 그 규칙은 남은 파일에 더 적용하지 않고(규칙당 최대 한 번의 대기), 단위에 `rule-timeout` 질문(unverified, unit=그 규칙이 적용된 단위, message에 규칙 이름과 파일)을 남깁니다. 다른 규칙·단위는 계속 처리합니다. 질문이 있으므로 종료 코드는 3 이상입니다 |
 | A22 | `QuestionCode` | `rule-timeout`을 추가합니다(unverified). C3의 개수는 warn 9개, unverified 5개가 됩니다 |
+
+### 외부 검토 반영 (2026-12-10, Antigravity code·security)
+
+| # | 대상 | 확정한 내용 |
+|---|---|---|
+| A23 | `manifest-unreadable` 범위 | A16을 코드 동작에 맞춰 정정합니다. PEP 440 검사는 정본 버전에만 적용하고, 보조 매니페스트는 파싱 실패만 질문으로 냅니다 |
+| A24 | 버전 비교 | `baseline_version`과 `current`는 `rf.versions.canonical`로 정규화해 비교합니다(`v0.2.2`와 `0.2.2`는 같은 버전). baseline 시점 버전이 PEP 440이 아니면 `impact._baseline_version`은 None을 돌려주고(경고 로그), `changed-same-version`은 unverified입니다 |
+| A25 | `externals[].id` | `units[].id`와 같은 규칙(`invalid-id`)을 적용하고, 중복 판정은 units와 externals를 합쳐서 합니다(`duplicate-id`, loc `externals[i].id`) |
+| A26 | `infer_spec`의 id | 항상 `^[a-z0-9][a-z0-9._-]*$`에 맞고 고유합니다. 선행 `._-`를 떼고, 비면 path에서 만들며, 겹치면 `-2` 같은 접미사를 붙입니다 |
+| A27 | C3·C11 질문 코드 | `provider-level-pending`과 `external-version-unknown`은 `QuestionCode`에 정의돼 있지만 **`open_questions`에는 내지 않습니다**. 두 경우는 해당 `CheckResult`(warn)의 `detail`로만 알리고, plan.json의 `checks`와 `warnings`가 정본입니다. C11 표의 "`warn`과 `external-version-unknown`"은 "`warn` 결과이고 detail에 `external-version-unknown`을 적는다"로 읽습니다. 이 둘은 열린 질문이 아니라서 종료 3을 만들지 않습니다 |
