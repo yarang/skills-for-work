@@ -4,8 +4,8 @@
 
 ## 준비
 
-- `uv`가 있어야 합니다. 스크립트 머리의 PEP 723 블록에 적힌 의존성을 `uv run --script`가 받아 씁니다. Python 3.11 이상입니다.
-- `git`이 있어야 baseline 뒤의 변경과 태그를 읽습니다. git을 쓸 수 없는 저장소에서도 계획은 나오지만 영향 분석을 건너뛰고 종료 코드 3이 됩니다.
+- `uv`가 있어야 합니다. 스크립트 머리의 PEP 723 블록에 적힌 의존성(`packaging`, `pydantic`, `regex`, `tomli-w`)을 `uv run --script`가 받아 씁니다. Python 3.11 이상입니다.
+- `git`이 있어야 baseline 뒤의 변경과 태그를 읽습니다. git을 쓸 수 없는 저장소에서도 계획은 나오지만 영향 분석을 건너뛰고 종료 코드 3이 됩니다. 커밋이 하나도 없는 저장소에서도 `plan`은 동작하며, 이때 `plan.json`의 `head`는 `null`입니다(계획표의 기준 커밋은 `—`).
 - 명세 `release-flow.toml`은 저장소 루트에 둡니다. 없어도 스캔 추정으로 계획을 냅니다.
 
 아래 예시는 저장소 클론의 루트에서 직접 실행하는 형태입니다. 플러그인으로 설치했을 때는 스킬이 같은 스크립트를 `"${CLAUDE_SKILL_DIR}/scripts/release_flow.py"`로 부릅니다.
@@ -31,11 +31,13 @@ release_flow.py [-v] render   --plan FILE|-
 
 | 인자 | 뜻 |
 |---|---|
-| `--repo DIR` | 저장소 경로. 기본값은 현재 디렉터리입니다 |
+| `--repo DIR` | 저장소 경로. 기본값은 현재 디렉터리입니다. git 저장소의 하위 디렉터리여도 되며, 이때 단위 경로와 변경 파일 경로는 `--repo` 기준으로 계산합니다 |
 | `--spec FILE` 또는 `-` | 명세 파일. `-`는 stdin입니다. `validate`에서는 필수이고 `plan`에서는 생략하면 `<repo>/release-flow.toml`이 있을 때만 씁니다 |
 | `--levels FILE` | 모델이 작성한 `levels.json`. 있어야 하는 일반 파일이고 `-`는 쓸 수 없습니다 |
 | `--plan FILE` 또는 `-` | `plan.json`. `-`는 stdin입니다 |
 | `-v` | stderr에 INFO 로그를 남깁니다. 기본은 WARNING입니다 |
+
+`--spec`·`--levels`·`--plan`으로 준 파일이나 stdin이 UTF-8 텍스트가 아니면 종료 코드 2이고 stdout은 비어 있습니다.
 
 ### scan
 
@@ -98,8 +100,8 @@ uv run --script release-flow/skills/release-flow/scripts/release_flow.py validat
 | `self-dependency` | 자기 자신에게 의존 |
 | `invalid-range` | 범위 문법이 맞지 않음 |
 | `invalid-version` | `initial`·`current`가 PEP 440 버전이 아님 |
-| `invalid-pattern` | `implicit_rules.pattern`이 컴파일되지 않거나 이름 그룹 `unit`이 없음 |
-| `invalid-template` | `tag_format`·`commit_scope`에 쓸 수 없는 자리 표시자가 있음 |
+| `invalid-pattern` | `implicit_rules.pattern`이 `regex` 패키지(표준 `re`가 아님)로 컴파일되지 않거나 이름 그룹 `unit`이 없음 |
+| `invalid-template` | `tag_format`·`commit_scope`에 쓸 수 없는 자리 표시자가 있음. `tag_format`은 `{id}`·`{version}`만, `commit_scope`은 `{id}`만 쓸 수 있고, 서식 지정(`{id:>6}`)이나 변환 지정자(`{id!r}`)가 붙으면 오류. 중괄호가 맞지 않아 읽을 수 없는 템플릿도 오류 |
 | `cycle` | 단위 사이에 순환 |
 
 오류가 있으면 2, 순환만 있으면 4, 경고만 있으면 1, 없으면 0입니다.
@@ -217,13 +219,34 @@ uv run --script release-flow/skills/release-flow/scripts/release_flow.py plan --
 | `checks` | 불변식 5개의 결과 |
 | `mismatches` | 스캔 추정값과 저작값이 어긋난 필드 |
 | `unchanged` | 행이 되지 않은 단위와 이유 |
-| `open_questions` | 사람이 결정해야 하거나 확인하지 못한 항목 |
+| `open_questions` | 사람이 결정해야 하거나 확인하지 못한 항목. 항목은 `code`, `unit`, `message`입니다 |
 | `structure` | 신규 모드(`mode`가 `new`)일 때만 있는 구조안 |
 
 - 행 종류: `변경`은 baseline 뒤에 단위 경로에 바뀐 파일이 있는 것이고, `전이`는 제공자가 올라서 소비자의 의존 범위가 깨진 것이고, `신규`는 `status = "planned"`인 단위입니다.
 - 판정은 차단(4) > 확인 못 함(3) > 경고(1) > 통과(0) 순서로 가장 심각한 것 하나입니다.
 - 명세나 `levels.json`이 거절되면 종료 코드 2이고 stdout은 비어 있습니다. 이유는 stderr의 로그에 있습니다.
-- 순환 의존이 있으면 `verdict`가 `block`이고 `rows`가 비어 있습니다.
+- 순환 의존이 있으면 `verdict`가 `block`이고 `rows`가 비어 있습니다(종료 코드 4). 신규 모드(단위가 모두 `planned`)에서도 같습니다.
+
+`open_questions`의 `code`와 수준은 다음 14개입니다. 경고는 종료 코드 1, 확인 못 함은 종료 코드 3으로 이어집니다.
+
+| 코드 | 수준 | 뜻 |
+|---|---|---|
+| `level-needs-estimate` | 경고 | 계약과 일치하는 변경 파일이 있는 변경 행의 수준이 비어 있음. 모델이 `levels.json`으로 정함 |
+| `level-needs-user` | 경고 | 계약이 없거나 일치 파일이 없는 변경 행의 수준이 비어 있음. 사람이 정함 |
+| `estimate-ignored` | 경고 | 계약과 일치하는 변경 파일이 없는 행에 `basis`가 `estimate`인 항목이 와서 무시함 |
+| `provider-level-pending` | 경고 | 제공자 수준이 미정이라 소비자 범위 판정을 보류함 |
+| `prerelease-bump` | 경고 | 올리려는 버전이 사전 릴리스·dev·local이라 올림 수준을 사람이 정함 |
+| `undecided` | 경고 | planned 단위의 `version.file`이 정해지지 않음 |
+| `no-spec` | 경고 | `release-flow.toml`이 없어 스캔 추정으로 계획함 |
+| `version-key-missing` | 경고 | 발견한 매니페스트에 버전 키가 없어 단위로 보지 않음 |
+| `external-version-unknown` | 경고 | `externals.ref`에서 버전을 못 뽑음 |
+| `no-baseline` | 확인 못 함 | baseline이 없거나 가리키는 rev가 저장소에 없음 |
+| `manifest-unreadable` | 확인 못 함 | 단위의 버전 파일이 없거나, 파싱에 실패했거나, 키가 없거나, 버전을 쓸 수 없음. 파싱에 실패한 보조 매니페스트도 포함 |
+| `git-unavailable` | 확인 못 함 | git을 사용할 수 없어 영향 분석을 하지 않음 |
+| `new-mode` | 확인 못 함 | 명세도 매니페스트도 없음 |
+| `rule-timeout` | 확인 못 함 | 암묵 규칙(`implicit_rules`)이 시간 상한을 넘겨 그 단위의 남은 파일에 적용하지 못함 |
+
+`provider-level-pending`과 `external-version-unknown`은 위 표에 있는 코드이지만, 지금 `plan`은 이 두 조건을 「소비자 범위」 검사의 경고(`제공자 수준 미정`, `externals.ref에서 버전을 못 뽑았습니다`)로 알리고 `open_questions`에는 싣지 않습니다.
 
 ### render
 
@@ -282,7 +305,7 @@ uv run --script release-flow/skills/release-flow/scripts/release_flow.py render 
 | `0` | 통과 | 사용자 승인으로 |
 | `1` | 경고 있음 | 경고를 보여 주고 승인 요청 |
 | `2` | 사용법 오류 | 인자·명세 경로·`levels.json`·`plan.json`을 고침 |
-| `3` | 확인 못 함 (git 없음, 매니페스트 파싱 실패) | 해당 단위를 「열린 질문」에 올림 |
+| `3` | 확인 못 함 (git 없음, 매니페스트 파싱 실패, 정규식 규칙 시간 초과) | 해당 단위를 「열린 질문」에 올림 |
 | `4` | 차단 (순환 의존, 정본 불일치로 버전을 못 정함) | 명세를 고친 뒤 다시 실행 |
 
 | 명령 | 종료 코드 |
@@ -292,7 +315,7 @@ uv run --script release-flow/skills/release-flow/scripts/release_flow.py render 
 | `plan` | 0 · 1 · 3 · 4. 명세나 `levels.json`이 거절되면 2 |
 | `render` | 0. `plan.json`이 잘못되었으면 2 |
 
-없는 디렉터리·파일과 인자 오류는 2입니다. 잡지 못한 예외와 uv 없음으로 의존성을 못 불러온 경우는 3입니다.
+없는 디렉터리·파일, UTF-8 텍스트가 아닌 입력 파일·stdin, 인자 오류는 2입니다. 잡지 못한 예외와 uv 없음으로 의존성을 못 불러온 경우는 3입니다.
 
 ## 구조 명세 (`release-flow.toml`)
 
@@ -340,6 +363,16 @@ npm의 `^0.2.0`, `workspace:*`, Cargo의 `"0.2"`는 PEP 440 범위가 아니어�
 
 - `contract.public`에 맞는 파일이 바뀐 변경 행은 모델이 수준을 추정할 수 있습니다. 맞는 파일이 없으면 사람이 고릅니다.
 - `implicit_rules`는 옵트인입니다. 각 단위 경로 아래에서 `files` 글롭에 맞는 파일(1 MiB까지)을 읽고 `pattern`을 찾습니다. 캡처한 `unit`이 다른 단위의 id이고 그 의존 항목이 아직 없으면 의존으로 더합니다.
+
+### 암묵 규칙의 정규식과 시간 상한
+
+`implicit_rules[].pattern`은 표준 `re`가 아니라 `regex` 패키지로 컴파일하고 실행합니다. `validate`의 `invalid-pattern`도 같은 엔진으로 검사하므로 `re`에서는 컴파일되지 않는 패턴도 통과할 수 있습니다. 명세의 패턴은 신뢰하지 않은 입력이고 저장소에서 읽은 파일에 그대로 돌리므로, 규칙과 파일 쌍 하나마다 2초 상한을 둡니다(ReDoS 방어).
+
+- 규칙 하나가 파일 하나를 2초 안에 다 검사하지 못하면 그 단위에서는 그 규칙을 남은 파일에 적용하지 않습니다. 시간을 넘기며 기다리는 것은 그 단위·규칙에서 한 번뿐입니다. 다른 규칙과 다른 단위는 계속 처리합니다.
+- 시간을 넘기기 전에 찾은 의존은 그대로 둡니다.
+- 「열린 질문」에 `rule-timeout`(확인 못 함)을 올리므로 종료 코드 3입니다. `unit`는 그 단위의 id이고 `message`에 규칙 이름과 파일 경로가 있습니다.
+- `validate`는 패턴의 문법과 `unit` 그룹만 보므로 위험한 패턴도 통과합니다. 시간 초과는 `plan`에서만 드러납니다.
+- `rule-timeout`이 나오면 규칙의 패턴을 단순하게 고치거나 규칙을 줄인 뒤 다시 실행합니다.
 
 ### 스캔이 다시 계산하는 필드
 
