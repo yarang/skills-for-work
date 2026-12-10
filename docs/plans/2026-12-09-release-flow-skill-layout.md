@@ -1,5 +1,7 @@
 # release-flow 스킬 구성 v1 (확정)
 
+> 구현 결과 반영(개정, 2026-12-10): §1 파일 트리를 구현된 구성으로 바꾸고, §5 외부 의존에 `regex`를 더하고 범위 문법 설명을 갱신했습니다. 구현 시점의 작업 행(§7)과 결정 기록(§8)은 설계 당시 그대로 둡니다.
+
 플러그인 디렉터리 구조, 스크립트 분할, 모델 개입 지점, 외부 의존 방침, 구현 작업 행을 정합니다. 앞선 문서: 스키마(`2026-12-09-release-flow-schema.md`), 계획표 형식(`…-plan-format.md`), 신규 모드(`…-new-mode.md`).
 
 ## 1. 디렉터리 구조
@@ -12,23 +14,32 @@ release-flow/
     ├── SKILL.md                      # 모드 판별 · 공통 절차 · 승인 관문 · 하지 않는 일
     ├── references/new-mode.md        # 신규 모드 질의 절차 (신규일 때만 읽음)
     ├── templates/release-flow.toml   # 신규 모드가 채우는 명세 뼈대
+    ├── pyproject.toml  uv.lock       # 개발·테스트 전용(설치하지 않음). 런타임 의존성과 같은 목록 + pytest·ruff·mypy
+    ├── .gitignore
     ├── scripts/
     │   ├── release_flow.py           # CLI 진입점 (PEP 723 인라인 의존성, 얇게)
+    │   ├── release_flow.py.lock      # `uv lock --script`의 잠금 파일
     │   └── rf/
+    │       ├── errors.py             # 에러 계층(ReleaseFlowError 등)
+    │       ├── report.py             # 공용 잎 모델(OpenQuestion·Mismatch·CheckResult·ValidationIssue)과 질문 코드 수준표
+    │       ├── versions.py           # 버전·범위(PEP 440, packaging을 밖으로 내보내지 않음)
     │       ├── spec.py               # 명세 읽기·검증
     │       ├── manifests.py          # 매니페스트 4종 판별 표
-    │       ├── scan.py               # 기존 저장소 → 추정 필드·추정 명세
+    │       ├── scan.py               # 기존 저장소 → 추정 필드·추정 명세, 소유권 병합, implicit_rules 실행
     │       ├── graph.py              # 의존 그래프, 순환 검출, 위상 층
     │       ├── gitq.py               # git 호출을 모은 유일한 곳
     │       ├── impact.py             # baseline diff, 전이 소비자
     │       ├── checks.py             # 불변식 5개
-    │       ├── plan.py               # 결과를 plan.json으로 조립
-    │       └── render.py             # plan.json → 마크다운
-    └── tests/                        # 임시 git 저장소 픽스처 + 단위별 테스트
+    │       ├── planmodel.py          # levels.json·plan.json 모델과 dump_plan·load_plan
+    │       ├── plan.py               # 계산해 plan.json으로 조립(planmodel 이름을 다시 내보냄)
+    │       └── render.py             # plan.json → 마크다운(planmodel만 import)
+    └── tests/                        # 임시 git 저장소 픽스처(gitrepo.py) + 단위별 테스트·fixtures/
 ```
 
 - 훅과 에이전트는 없습니다. 메인 대화에서 도는 스킬이고, 다른 플러그인에 의존하지 않습니다.
-- git 호출은 `gitq.py` 한 곳으로 모으고, 테스트에서 가짜로 갈아 끼웁니다.
+- git 호출은 `gitq.py` 한 곳으로 모으고, 테스트에서 가짜로 갈아 끼웁니다. 모든 호출에 `-c core.fsmonitor=false`를 붙입니다.
+- 통합 테스트는 저장소 루트의 `integration/release-flow/`에 있고 `skills/release-flow`에서 `uv run --frozen pytest ../../../integration/release-flow -q`로 돌립니다.
+- `rf/planmodel.py`는 모델만 있어 `rf/render.py`가 계산이 든 `rf/plan.py`를 import하지 않아도 됩니다(설계서 A12).
 
 ## 2. 하나의 스킬, 두 모드
 
@@ -79,11 +90,14 @@ plan --levels levels.json ─► plan.json(최종) ─► render ─► 마크�
 | `packaging` | 버전 비교, 의존 범위(SpecifierSet) 판정 | 직접 구현은 `>=`·`<`·`~`·`==`만 가능 |
 | `pydantic` | 명세·`plan.json`·`levels.json` 경계 검증 | 손으로 쓴 검증 함수 |
 | `tomli-w` | `scan` 출력과 신규 모드 명세 저장 | TOML 쓰기는 표준에 없음 |
+| `regex` (구현 중 추가, 설계서 A19) | `implicit_rules[].pattern` 컴파일·실행. `timeout`으로 ReDoS를 막음 | 표준 `re`에는 실행 시간 상한이 없음 |
+
+의존성은 `release_flow.py`의 PEP 723 헤더, `release_flow.py.lock`, 개발용 `pyproject.toml`·`uv.lock`에 같은 범위로 적혀 있습니다(`packaging>=26.4,<27`, `pydantic>=2.14.4,<3`, `regex>=2026.12.8,<2027`, `tomli-w>=1.2.0,<2`).
 
 표준 라이브러리로 충분한 것은 그대로 씁니다: `tomllib`, `graphlib`(위상 정렬), `subprocess`(git), `json`.
 2차 후보: `tomlkit`(저작 필드를 고칠 때 주석·서식 보존).
 
-**범위 문법**: PEP 440 SpecifierSet을 씁니다. 명세의 `>=0.2.0 <0.3`처럼 공백으로 구분한 표기는 쉼표로 정규화해 받고, 외부 의존의 `~0.1.3`은 `~=0.1.3`으로 받습니다. 스키마 문서에 이 정의를 덧붙여야 합니다(남은 일).
+**범위 문법**: PEP 440 SpecifierSet을 씁니다. 연산자 뒤 공백을 지우고, 명세의 `>=0.2.0 <0.3`처럼 공백으로 구분한 표기는 쉼표로 정규화해 받고(`>=0.2.0,<0.3`), `~0.1.3`처럼 `~`로 시작하는 조각은 `~=0.1.3`으로 받습니다(D20). 이 정의는 스키마 문서 §3.1에 덧붙였습니다. 정규화해도 못 읽는 범위(`^0.2.0`, `workspace:*`, `"0.2"`)는 명세에 쓰면 `invalid-range` 오류(종료 코드 2)이고, 매니페스트에서 읽은 선언 범위이면 「소비자 범위」 검사의 경고로만 다룹니다(설계서 A13).
 
 ## 6. SKILL.md 구성
 
@@ -120,7 +134,11 @@ plan --levels levels.json ─► plan.json(최종) ─► render ─► 마크�
 
 ## 9. 남은 일
 
-- 스키마 문서에 범위 문법(D20)을 덧붙인다.
-- `packaging.Version`이 받는 버전 형식을 확인한다. `package.json`의 semver 사전 릴리스(`1.0.0-rc.1`)를 어떻게 다룰지 정한다(받지 못하면 종료 코드 3으로 보고).
-- 의존성 후보(`packaging`, `pydantic`, `tomli-w`)의 확인 버전을 researcher로 정하고 사내 라이브러리 카탈로그를 먼저 본다.
-- 구현은 작업 행 1~6을 `dev-workflow`로 진행한다.
+구현 결과 반영(2026-12-10)으로 다음을 마쳤습니다.
+
+- 스키마 문서에 범위 문법(D20)을 덧붙였습니다(`…-schema.md` §3.1).
+- 버전 형식: PEP 440이며 `1.0.0-rc.1`은 `1.0.0rc1`로 정규화됩니다. PEP 440이 아니거나 release가 네 자리 이상이면 `manifest-unreadable`(종료 코드 3)로 보고합니다.
+- 의존성 확인 버전을 정했습니다(§5 표 아래). `regex`가 구현 중 추가되었습니다.
+- 작업 행 1~6의 구현.
+
+남은 것은 2차(스캐폴딩, bump·커밋·태그 실행)입니다.

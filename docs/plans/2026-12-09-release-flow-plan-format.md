@@ -1,5 +1,7 @@
 # release-flow 계획표 형식 v1 (확정)
 
+> 구현 결과 반영(개정, 2026-12-10): §2의 기준 커밋, §4의 종료 코드 설명, §5의 JSON 정본을 구현(`rf/planmodel.py`, `rf/report.py`, `rf/render.py`)에 맞췄습니다. `level.basis`의 `user`(Q1), 행과 최상위의 확장 필드, 열린 질문 코드가 추가되었습니다.
+
 `2026-12-09-release-flow-schema.md`의 구조 명세를 입력으로, 1차 범위(읽기 전용)의 출력인 계획표의 형식을 정합니다. 흐름은 `2026-12-09-release-flow-modes.mmd`를 봅니다.
 
 ## 1. 원칙
@@ -34,9 +36,11 @@
 ## 열린 질문
 ```
 
+- 기준 커밋은 `plan.json`의 `head`입니다. 커밋이 없는 저장소나 git을 쓸 수 없을 때는 `null`이고 계획표에 `—`로 나옵니다.
+- 판정 줄은 통과이면 `통과`, 아니면 0이 아닌 것만 `차단 N · 확인 못 함 N · 경고 N` 순으로 적습니다. 불일치와 경고 수준 질문은 경고에 셉니다.
 - 병렬 가능: 같은 층(위상 정렬 층)에 다른 행이 있으면 `예`입니다.
 - 「불일치」는 명세의 저작값과 매니페스트의 추정값이 어긋난 항목입니다. 덮어쓰지 않고 보고만 합니다.
-- 신규 모드는 같은 형식을 쓰되 모든 행이 `신규`이고 `현재` 칸이 비며 `제안`에 `initial`이 들어갑니다. 계획표 위에 구조안(단위 목록·의존 방향) 절이 붙습니다. 이 절의 형식은 질의 절차 설계 때 정합니다.
+- 신규 모드는 같은 형식을 쓰되 모든 행이 `신규`이고 `현재` 칸이 비며 `제안`에 `initial`이 들어갑니다. 계획표 위에 구조안(단위 목록·의존 방향) 절이 붙습니다. 이 절의 형식은 `2026-12-09-release-flow-new-mode.md` §4입니다.
 
 ## 3. 행 종류
 
@@ -57,8 +61,12 @@
 | 0 | 통과 | 사용자 승인으로 |
 | 1 | 경고 있음 | 경고를 보여 주고 승인 요청 |
 | 2 | 사용법 오류 | 인자·명세 경로를 고침 |
-| 3 | 확인 못 함 (git 없음, 매니페스트 파싱 실패) | 해당 단위를 「열린 질문」에 올림 |
+| 3 | 확인 못 함 (git 없음, 매니페스트 파싱 실패, 정규식 규칙 시간 초과) | 해당 단위를 「열린 질문」에 올림 |
 | 4 | 차단 (순환 의존, 정본 불일치로 버전을 못 정함) | 명세를 고친 뒤 다시 실행 |
+
+- 순환은 신규 모드(모든 단위가 `planned`)에서도 차단입니다. `rows`가 비고 `mode`는 `new`, `structure`는 채워집니다.
+- UTF-8로 읽을 수 없는 입력 파일(명세·`levels.json`·`plan.json`)은 다른 못 쓰는 입력과 같이 종료 코드 2이고 stdout은 비어 있습니다.
+- 판정은 차단 > 확인 못 함 > 경고 > 통과 순으로 가장 심각한 하나입니다.
 
 ## 5. JSON 정본 뼈대
 
@@ -66,22 +74,43 @@
 {
   "schema": 1,
   "mode": "existing",
-  "head": "<커밋>",
+  "spec_source": "release-flow.toml",
+  "head": "<커밋 또는 null>",
   "verdict": "warn",
   "rows": [
     {"row": 1, "id": "shared", "path": "shared", "kind": "변경",
      "depends_on_rows": [], "layer": 1,
      "from": "0.2.2", "to": "0.3.0",
      "level": {"value": "minor", "basis": "estimate", "why": "..."},
-     "tag": "shared-v0.3.0", "changelog": "shared/CHANGELOG.md"}
+     "tag": "shared-v0.3.0", "changelog": "shared/CHANGELOG.md",
+     "verify": null, "changed_files": ["skills/x/SKILL.md"], "range_updates": []}
   ],
-  "checks": [{"name": "provider-first", "result": "pass", "detail": "..."}],
-  "mismatches": [], "unchanged": [], "open_questions": []
+  "checks": [{"name": "provider-first", "result": "pass", "target": null, "detail": "..."}],
+  "mismatches": [], "unchanged": [], "open_questions": [],
+  "structure": null
 }
 ```
 
-- `level.value`는 사람에게 물어야 하면 `null`이고, 그때 `level.why`에 diff 요약을 넣습니다.
-- `level.basis`는 `fact` | `estimate`입니다.
+모든 모델은 모르는 키를 거절합니다(`extra="forbid"`). 위 뼈대에서 처음 확정 때와 달라진 곳은 다음과 같습니다.
+
+| 위치 | 필드 | 뜻 |
+|---|---|---|
+| 최상위 | `spec_source` | `release-flow.toml`, 명세 경로, `stdin`, `inferred`(스캔 추정), `none`(명세 없음) |
+| 최상위 | `head` | 기준 커밋. 커밋이 없거나 git을 쓸 수 없으면 `null` |
+| 최상위 | `structure` | 신규 모드(`mode`가 `new`)일 때만 있고 아니면 `null`. `units`(`id`·`path`·`manifest`·`initial`·`why`), `dependencies`(`provider`·`consumer`·`range`·`via`), `undecided`(`<단위>: version.file` 목록) |
+| 행 | `verify` | 명세의 `check.verify`. 없으면 `null` |
+| 행 | `changed_files` | baseline 뒤 바뀐 파일(`--repo`·단위 기준 상대 경로, 정렬). 전이·신규 행은 빈 목록 |
+| 행 | `range_updates` | 전이 행의 범위 갱신 목록(`provider`·`range`·`provider_to`) |
+| `checks[]` | `target` | 단위 id, `소비자→제공자`, `a, b` 등. 없으면 `null` |
+| `unchanged[]` | `id`, `reason` | 행이 되지 않은 단위와 이유 |
+| `mismatches[]` | `unit`, `field`, `authored`, `scanned` | `field`는 `version.current`, `version.baseline`, `depends_on.range` 중 하나 |
+| `open_questions[]` | `code`, `unit`, `message` | `unit`은 단위 전체에 걸친 질문이면 `null` |
+
+- `level.value`는 사람에게 물어야 하면 `null`이고, 그때 `level.why`에 diff 요약을 넣습니다. 신규 행은 `initial`입니다.
+- `level.basis`는 `fact` | `estimate` | `user`입니다(`user`는 사람이 고른 수준, Q1). 계획표에는 `[사실]`·`[추정]`·`[사용자]`로 나옵니다.
+- `kind`는 `변경` | `전이` | `신규`입니다.
+- `open_questions[].code`는 14개이고 수준이 고정입니다. 경고(종료 코드 1)는 `level-needs-estimate`, `level-needs-user`, `estimate-ignored`, `provider-level-pending`, `prerelease-bump`, `undecided`, `no-spec`, `version-key-missing`, `external-version-unknown`이고, 확인 못 함(종료 코드 3)은 `no-baseline`, `manifest-unreadable`, `git-unavailable`, `new-mode`, `rule-timeout`입니다.
+- 데이터 모델은 `rf/planmodel.py`에 있고(`levels.json`·`plan.json` 모델과 `dump_plan`·`load_plan`), 질문 코드와 `Mismatch`·`CheckResult` 같은 공용 잎 모델은 `rf/report.py`에 있습니다. `rf/plan.py`는 계산만 하고 모델 이름을 다시 내보냅니다. `rf/render.py`는 `rf.planmodel`만 import합니다(설계서 A12).
 
 ## 6. 결정 기록
 
