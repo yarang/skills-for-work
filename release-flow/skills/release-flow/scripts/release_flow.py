@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["packaging>=26.4,<27", "pydantic>=2.14.4,<3", "tomli-w>=1.2.0,<2"]
+# dependencies = ["packaging>=26.4,<27", "pydantic>=2.14.4,<3", "regex>=2026.12.8,<2027", "tomli-w>=1.2.0,<2"]
 # ///
 """release-flow CLI 진입점 (설계서 C1, C15).
 

@@ -947,3 +947,12 @@ tester가 행 1에서 모호하다고 보고한 항목을 메인 대화가 확�
 | A16 | `manifest-unreadable` | 정본뿐 아니라 파싱에 실패한 보조 매니페스트와 PEP 440이 아닌 버전도 이 질문으로 알립니다(단위 지정, unverified) |
 | A17 | `rf.versions` | 공개 함수 `check_version_format(text) -> None`(실패 시 `VersionFormatError`, 네 자리 release 포함)이 추가됐습니다 |
 | A18 | 알려진 제한 | `implicit_rules[].pattern`은 신뢰하지 않은 입력이며 실행 시간 상한이 없습니다(ReDoS, Q10). `impact._baseline_version`이 읽은 baseline 시점 버전이 쓸 수 없는 형식이면 트레이스백이 납니다. 둘 다 후속 과제입니다 |
+
+### ReDoS 방어 (2026-12-10, 사용자 승인: `regex` 패키지 추가)
+
+| # | 대상 | 확정한 내용 |
+|---|---|---|
+| A19 | 의존성 | 런타임 의존성에 `regex>=2026.12.8,<2027`(확인 버전 2026.12.8)을 더했습니다. `pyproject.toml`·`uv.lock`·`release_flow.py` PEP 723 헤더·`release_flow.py.lock`에 반영됐습니다 |
+| A20 | 정규식 엔진 | `implicit_rules[].pattern`은 표준 `re`가 아니라 `regex`로 컴파일하고 실행합니다. `validate_spec`도 `regex.compile`로 검사합니다(구문 오류·`unit` 그룹 없음은 기존대로 `invalid-pattern`) |
+| A21 | 시간 상한 | 규칙·파일 한 쌍의 매칭마다 `timeout=2.0`초를 씁니다(`rf/scan.py`의 상수 `RULE_TIMEOUT_SECONDS`). `TimeoutError`가 나면 그 규칙은 남은 파일에 더 적용하지 않고(규칙당 최대 한 번의 대기), 단위에 `rule-timeout` 질문(unverified, unit=그 규칙이 적용된 단위, message에 규칙 이름과 파일)을 남깁니다. 다른 규칙·단위는 계속 처리합니다. 질문이 있으므로 종료 코드는 3 이상입니다 |
+| A22 | `QuestionCode` | `rule-timeout`을 추가합니다(unverified). C3의 개수는 warn 9개, unverified 5개가 됩니다 |
