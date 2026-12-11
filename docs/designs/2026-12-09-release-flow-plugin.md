@@ -966,3 +966,41 @@ tester가 행 1에서 모호하다고 보고한 항목을 메인 대화가 확�
 | A25 | `externals[].id` | `units[].id`와 같은 규칙(`invalid-id`)을 적용하고, 중복 판정은 units와 externals를 합쳐서 합니다(`duplicate-id`, loc `externals[i].id`) |
 | A26 | `infer_spec`의 id | 항상 `^[a-z0-9][a-z0-9._-]*$`에 맞고 고유합니다. 선행 `._-`를 떼고, 비면 path에서 만들며, 겹치면 `-2` 같은 접미사를 붙입니다 |
 | A27 | C3·C11 질문 코드 | `provider-level-pending`과 `external-version-unknown`은 `QuestionCode`에 정의돼 있지만 **`open_questions`에는 내지 않습니다**. 두 경우는 해당 `CheckResult`(warn)의 `detail`로만 알리고, plan.json의 `checks`와 `warnings`가 정본입니다. C11 표의 "`warn`과 `external-version-unknown`"은 "`warn` 결과이고 detail에 `external-version-unknown`을 적는다"로 읽습니다. 이 둘은 열린 질문이 아니라서 종료 3을 만들지 않습니다 |
+
+## 실사용 시험 반영 설계 (2026-12-11, 승인 대기)
+
+이 저장소(`skills_for_work`)에 `scan`·`plan`을 돌린 결과에서 나온 개선 3건입니다. 모두 1차 범위(읽기 전용) 안이고 새 의존성은 없습니다. 실제 시험에서 중첩 단위 `release-flow`(plugin.json)와 `release-flow/skills/release-flow`(pyproject.toml)가 둘로 잡혀 `one-commit-one-unit` 경고가 났고, baseline에 없던 단위는 "확인 못 함"으로 처리됐으며, `level-needs-*` 질문이 변경 파일 목록을 표와 똑같이 반복했습니다.
+
+### 설계 결정
+
+| # | 대상 | 확정할 내용 |
+|---|---|---|
+| A28 | 중첩 매니페스트 → 미러 (C8 발견) | `infer_spec`에서 단위 후보 B의 path가 다른 후보 A의 path 아래에 있고, ① B의 정본이 `plugin.json`이 아니고 ② A·B 모두 버전을 읽을 수 있고 ③ **두 버전 값이 같으면** B는 단위가 아니라 A의 미러로 둡니다. A의 `version.mirrors`에 `file = <B.path에서 A.path를 뗀 상대 경로>/<B.file>`, `key = B.key`를 더합니다(예: `skills/release-flow/pyproject.toml`, `project.version`). 값이 다르거나 B가 `plugin.json`이면 지금처럼 별도 단위로 두고 `one-commit-one-unit` 경고가 그대로 납니다(I7 유지). 가장 가까운 상위 후보 하나에만 붙입니다 |
+| A29 | 중첩 미러의 소유권 | 같은 path의 비정본 매니페스트 미러는 지금처럼 scan 소유입니다. **path에 `/`가 든 미러(중첩 미러)는 저작 소유**입니다. `to_toml(infer_spec)`이 이를 출력에 넣고(`mirrors` 키가 없다는 C8 인수 조건은 "같은 path 미러가 없다"로 좁힙니다), `merge_scan`은 저작된 중첩 미러를 버리지 않고 값을 읽어 `facts.mirror_values`에 더합니다. 읽을 수 없으면 `manifest-unreadable`(A16 방식)입니다. 값 비교와 `single-source`(버전 정본 한 곳) 검사는 같은 path 미러와 똑같이 합니다 |
+| A30 | 신규 단위 판정 (C10) | baseline이 있어도 그 커밋에 단위 path 아래 추적 파일이 하나도 없으면 **신규 단위**입니다. `Git`에 `has_path(rev: str, path: str) -> bool`(`git ls-tree -r --name-only <rev> -- <path>`가 비어 있지 않음; 루트 `"."`는 항상 True)를 더합니다. `UnitChange`에 `is_new: bool = False`를 더하고, 신규이면 `baseline_version=None`, `changed_files`는 지금처럼 `base..HEAD` 결과입니다. path는 있는데 매니페스트만 없거나 못 읽는 경우는 신규가 아니고 지금처럼 `baseline_version=None`(확인 못 함)입니다 |
+| A31 | 신규 단위 행 (C13) | `is_new` 단위는 `kind="신규"`, `level = Level(value="initial", basis="fact", why="baseline에 없던 단위입니다")`, `current_version`=현재 버전, `proposed`=현재 버전(올리지 않음)으로 행을 냅니다. 수준 질문(`level-needs-*`)을 내지 않고 `levels.json`이 이 단위를 지정하면 `LevelsError`(종료 2, "baseline에 없던 단위")입니다. 이미 올림 행(`already_bumped`)과 구분합니다. 태그·CHANGELOG 칸은 신규 행(planned)과 같은 규칙입니다 |
+| A32 | 신규 단위의 불변식 (C11) | `changed-same-version`은 신규 단위를 **통과**로 처리하고 detail에 "baseline에 없던 단위"를 적습니다(확인 못 함이 아님). 신규 단위는 `propagate`의 변경 시작점이 되지 못하지만, 그 단위를 제공자로 쓰는 소비자의 `consumer-range` 판정에는 현재 버전을 제안 버전으로 씁니다 |
+| A33 | 수준 질문 문구 (C13) | `level-needs-estimate`·`level-needs-user` 메시지에서 파일 목록을 뺍니다. 새 문구: `"{unit}의 올림 수준이 정해지지 않았습니다 (변경 파일 {n}개, 계약 일치 {k}개)"`. 파일 목록은 행의 `level.why`와 `changed_files`에 이미 있고 모델은 거기서 읽습니다. `UnitChange.summary`는 그대로입니다. SKILL.md의 levels.json 작성 절차에 「파일 목록은 rows[].changed_files에서 읽는다」를 적습니다 |
+| A34 | 의존 선언 안내 | 문서만 고칩니다. `plugin.json`에는 의존 필드가 없어 플러그인 간 의존은 스캔되지 않으므로, MANUAL·README에 「의존은 명세 `[[units.depends_on]]`에 직접 적는다」와 예시를 더합니다 |
+
+### 인수 조건
+
+- [ ] A28: 중첩 매니페스트 `A/.claude-plugin/plugin.json`(0.1.0)과 `A/sub/pyproject.toml`(0.1.0) → 단위 1개, `A.version.mirrors == [FileKey("sub/pyproject.toml","project.version")]`. 버전이 다르면(0.1.0, 0.2.0) 단위 2개와 `one-commit-one-unit` warn. 중첩 매니페스트가 `plugin.json`이면 항상 단위 2개. 3단 중첩은 가장 가까운 상위에 붙음. 같은 path 비정본 미러는 기존 동작 그대로
+- [ ] A29: `to_toml`이 중첩 미러를 출력하고 `parse_spec`으로 다시 읽어 `validate_spec` 오류 0건. `merge_scan`이 중첩 미러의 현재 값을 `mirror_values`에 담고, 값이 정본과 다르면 `single-source` warn, 파일이 없으면 `manifest-unreadable`. 같은 path 미러를 저작해도 버려지는 규칙은 그대로
+- [ ] A30·A31·A32: baseline 커밋에 없던 단위를 둔 저장소 → 행 `kind="신규"`, `level.value="initial"`, 제안 = 현재 버전, 열린 질문 없음, `changed-same-version` 통과, 종료 코드가 신규 행 때문에 3이 되지 않음. baseline에 path는 있고 매니페스트만 없는 단위는 기존처럼 확인 못 함. `levels.json`이 신규 단위를 지정하면 종료 2
+- [ ] A33: 수준 미정 단위의 질문 메시지에 파일 이름이 들어 있지 않고 `변경 파일 N개`·`계약 일치 K개`가 들어 있음. `plan.json`의 `rows[].changed_files`는 그대로
+- [ ] A34: README·MANUAL에 depends_on 직접 작성 예시가 있음(통합 테스트 `test_plugin_files.py`가 단언하는 문구는 유지)
+- [ ] 실제 시험 재현: 이 저장소에서 작업 시작 커밋을 baseline으로 준 명세로 `plan`을 돌리면 release-flow가 신규 행이고 `release-flow-dev` 단위가 없으며 `one-commit-one-unit` 경고가 사라짐(통합 테스트로 합성 저장소에서 재현)
+
+### 작업 분해
+
+| 행 | 디렉터리 | 내용 | 스킬 | 순서 |
+|---|---|---|---|---|
+| 8 | `release-flow/skills/release-flow/scripts/rf` | A30·A31·A32·A33: `gitq.has_path`, `impact` 신규 판정, `plan`·`checks`·`planmodel` 신규 행, 질문 문구 | python-standards, code-principles | 먼저 |
+| 9 | 같은 곳 | A28·A29: `scan`의 중첩 미러 발견·병합, `to_toml` | python-standards, code-principles | 8 뒤(plan.py·scan.py는 파일이 달라 병렬 가능하나 같은 작업 트리라 순차) |
+| 10 | `release-flow/`와 `docs/plans/` | A33·A34 문서(SKILL.md, README, MANUAL, new-mode, plans) | repo-docs | ⑧-2 |
+
+- 외부 의존성 변경 없음. 기존 테스트 중 질문 문구·`one-commit-one-unit`·미러 부재를 단언하는 것은 tester가 계약(A28~A33)에 맞게 갱신합니다.
+- 보안: 새 입력은 git 경로(`has_path`의 path)뿐이고 기존 `_check_path`·`--` 구분자 규칙을 그대로 씁니다. 중첩 미러의 `file`은 `unsafe-path` 검사(`..`·절대 경로 금지)를 통과해야 합니다.
+- 열린 질문: A28의 "값이 같으면 미러" 휴리스틱은 서로 무관한 중첩 패키지가 우연히 같은 버전일 때(예: 둘 다 0.1.0) 잘못 합칠 수 있습니다. 완화책은 ① plugin.json은 합치지 않음 ② `scan` 출력에 합친 사실을 `#` 주석이 아닌 stderr 정보 로그로 남김입니다. 이 위험을 받아들일지 승인 때 정해 주세요.
+
