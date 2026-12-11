@@ -27,7 +27,7 @@
     },
     {
       "name": "shared",
-      "description": "여러 플러그인이 함께 쓰는 공통 스킬 — 검토 꾸러미와 provider 실행기(review-packet)",
+      "description": "여러 플러그인이 함께 쓰는 공통 스킬 — 검토 꾸러미와 provider 실행기(review-packet), zai 위임 절차(zai-delegate)",
       "author": { "name": "yarang" },
       "category": "development",
       "source": "./shared"

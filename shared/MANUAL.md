@@ -4,6 +4,8 @@
 
 Claude Code CLI를 Z.ai(GLM) 백엔드로 실행하는 래퍼입니다. 구현 위임과 외부 검토(`shared:review-packet`의 Z.ai provider)에 쓰입니다. 스크립트는 저장소 밖 `~/.local/bin/claude-zai`에 있고, 이 저장소에는 포함되어 있지 않습니다.
 
+> 일을 맡기는 절차(지시서 형식, 중첩 위임·timeout 대응, 결과 확인)는 `shared:zai-delegate` 스킬에 있습니다. 이 문서는 래퍼 자체의 사용법입니다.
+
 ### 준비
 
 - `claude` CLI가 `~/.local/bin/claude`에 있어야 합니다.
