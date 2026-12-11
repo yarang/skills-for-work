@@ -395,8 +395,10 @@ def test_infer_spec_orders_units_by_path_with_root_unit_last(make_repo: MakeRepo
 def test_infer_spec_orders_nested_paths_by_posix_string(make_repo: MakeRepo) -> None:
     # 계약 보완 A10: 정렬 기준은 path의 posix 문자열입니다. "-"가 "/"보다 앞이므로
     # "lib-util"이 "lib/util"보다 앞입니다. 구성요소별로 비교하면 lib/util이 먼저 옵니다.
+    # A28: lib와 lib/util의 버전이 같으면 lib/util이 lib의 미러가 되어 정렬 대상에서 빠지므로
+    # 버전을 다르게 둡니다. lib와 lib-util은 버전이 같아도 경로로 서로 포함하지 않아 둘 다 단위입니다.
     files: Files = {
-        "lib/util/package.json": _package_json("util", "1.0.0"),
+        "lib/util/package.json": _package_json("util", "2.0.0"),
         "lib-util/package.json": _package_json("lib-util", "1.0.0"),
         "lib/package.json": _package_json("lib", "1.0.0"),
     }
@@ -541,11 +543,22 @@ def test_to_toml_of_inferred_spec_starts_with_schema_one(make_repo: MakeRepo) ->
     assert to_toml(spec).startswith("schema = 1")
 
 
-def test_to_toml_of_inferred_spec_has_no_current_baseline_mirrors_keys(
+def test_to_toml_of_inferred_spec_has_no_current_baseline_or_same_path_mirror_keys(
     make_repo: MakeRepo,
 ) -> None:
-    spec, _ = _infer(make_repo, INFER_FILES)
-    assert _toml_keys(tomllib.loads(to_toml(spec))).isdisjoint({"current", "baseline", "mirrors"})
+    # C8 인수 조건의 "current·baseline·mirrors 키가 없다"를 A29로 좁입니다. 출력에 없는 것은
+    # 같은 path의 비정본 매니페스트 미러(scan 소유)까지이고, 중첩 미러(저작 소유)는 출력합니다
+    # (tests/test_nested_mirrors.py). a에 같은 path 미러 후보(package.json)를 두고 확인합니다.
+    files: Files = {**INFER_FILES, "a/package.json": _package_json("a", "0.1.0")}
+    spec, _ = _infer(make_repo, files)
+    text = to_toml(spec)
+    assert _toml_keys(tomllib.loads(text)).isdisjoint({"current", "baseline"})
+    mirrors = [
+        (mirror.file, mirror.key)
+        for unit in parse_spec(text).units
+        for mirror in unit.version.mirrors
+    ]
+    assert ("package.json", "version") not in mirrors
 
 
 def test_to_toml_of_inferred_spec_round_trips_through_parse_spec(make_repo: MakeRepo) -> None:

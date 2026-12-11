@@ -264,10 +264,17 @@ def _id_issues(prefix: str, entity_id: str, repeated_ids: set[str]) -> list[Vali
 
 
 def _version_issues(prefix: str, unit: Unit) -> list[ValidationIssue]:
-    """버전 파일·키(상태별)와 initial·current 형식. baseline은 태그·커밋도 되므로 보지 않습니다."""
+    """버전 파일·키(상태별), 경로의 안전성, initial·current 형식. baseline은 태그·커밋도
+    되므로 보지 않습니다.
+
+    미러의 file도 단위 디렉터리 밖으로 나가면 안 되므로 version.file과 같은 규칙으로
+    봅니다. 중첩 미러(A29)는 file에 "/"가 들어가지만 ".."·절대 경로는 아닙니다.
+    """
     issues = _version_file_issues(prefix, unit)
     if unit.version.file is not None:
         issues.extend(_unsafe_path_issues(f"{prefix}.version.file", unit.version.file))
+    for index, mirror in enumerate(unit.version.mirrors):
+        issues.extend(_unsafe_path_issues(f"{prefix}.version.mirrors[{index}].file", mirror.file))
     issues.extend(_version_format_issues(f"{prefix}.version.initial", unit.version.initial))
     issues.extend(_version_format_issues(f"{prefix}.version.current", unit.version.current))
     return issues

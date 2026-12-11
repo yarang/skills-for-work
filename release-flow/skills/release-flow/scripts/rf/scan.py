@@ -1,9 +1,13 @@
-"""스캔과 소유권 병합 (설계서 C8, 계약 보완 A8·A9).
+"""스캔과 소유권 병합 (설계서 C8, 계약 보완 A8·A9, 실사용 시험 반영 A28·A29).
 
 발견(`infer_spec`)은 저장소를 정렬된 순서로 걸어 저작 필드만 든 명세를 만듭니다.
-추정한 id는 C5의 id 규칙에 맞고 서로 겹치지 않습니다.
+추정한 id는 C5의 id 규칙에 맞고 서로 겹치지 않습니다. 다른 단위 path 아래의 매니페스트가
+정본이 plugin.json이 아니고 버전이 같으면 단위로 두지 않고 그 단위의 미러로 둡니다(A28,
+`rf._nested`).
 병합(`merge_scan`)은 스키마 §4의 소유권 규칙대로 스캔 소유 필드를 다시 계산합니다.
 저작값과 다르면 덮어쓰지 않고 `Mismatch`로, 읽을 수 없으면 `OpenQuestion`으로 알립니다.
+미러는 같은 path의 것만 다시 계산하고, path에 "/"가 든 중첩 미러는 저작값을 그대로 두고
+값을 읽습니다(A29).
 `implicit_rules[].pattern`은 신뢰하지 않는 입력이라 실행 시간 상한을 두고 `regex`로
 실행합니다(ReDoS 방어, A20·A21). 시간을 넘긴 규칙은 그 단위의 남은 파일에 적용하지 않고
 `rule-timeout` 질문으로 알립니다.
@@ -26,6 +30,7 @@ from typing import TypeAlias, TypeVar
 import regex  # type: ignore[import-untyped]  # py.typed 없이 배포됨
 import tomli_w
 
+from rf._nested import Candidate, Placement, place
 from rf.errors import ManifestParseError, VersionFormatError
 from rf.gitq import Git
 from rf.manifests import (
@@ -102,28 +107,13 @@ class _UnitScan:
 
 
 def infer_spec(repo: Path) -> tuple[Spec | None, list[OpenQuestion]]:
-    """단위가 없으면 (None, [...])."""
+    """단위가 없으면 (None, [...]). 중첩 매니페스트는 상위 단위의 미러입니다(A28)."""
     root = _absolute(repo)
-    questions: list[OpenQuestion] = []
-    units: list[Unit] = []
-    taken_ids: set[str] = set()
-    for directory in _unit_directories(root):
-        manifests = _read_manifests(directory)
-        if not manifests:
-            continue
-        source = next(
-            ((kind, text) for kind, text in manifests if _version_at(kind, text) is not None), None
-        )
-        if source is None:
-            questions.append(_key_missing(root, directory, manifests))
-            continue
-        kind, text = source
-        path = _relative(directory, root)
-        unit_id = _infer_id(root, kind, text, path, taken_ids)
-        taken_ids.add(unit_id)
-        units.append(Unit(id=unit_id, path=path, version=VersionSpec(file=kind.file, key=kind.key)))
-    if not units:
+    candidates, questions = _candidates(root)
+    placement = place(candidates)
+    if not placement.units:
         return None, questions
+    units = _assemble(root, placement)
     return Spec(project=Project(name=root.name), units=units), questions
 
 
@@ -186,6 +176,59 @@ def _root_last(path: str) -> tuple[bool, str]:
     return path == _ROOT, path
 
 
+def _candidates(root: Path) -> tuple[list[Candidate], list[OpenQuestion]]:
+    """단위 후보를 A10 순서로 모읍니다. 버전 키가 있는 매니페스트가 없는 경로는 후보가
+    아니고 `version-key-missing` 질문을 남깁니다."""
+    candidates: list[Candidate] = []
+    questions: list[OpenQuestion] = []
+    for directory in _unit_directories(root):
+        manifests = _read_manifests(directory)
+        if not manifests:
+            continue
+        candidate = _candidate(root, directory, manifests)
+        if candidate is None:
+            questions.append(_key_missing(root, directory, manifests))
+        else:
+            candidates.append(candidate)
+    return candidates, questions
+
+
+def _candidate(root: Path, directory: Path, manifests: _Manifests) -> Candidate | None:
+    """directory의 후보. 정본은 버전 키가 있는 매니페스트 중 MANIFEST_KINDS 순서로 첫 번째.
+
+    버전 키가 있는 매니페스트가 하나도 없으면 후보가 아닙니다(C8).
+    """
+    for kind, text in manifests:
+        version = _version_at(kind, text)
+        if version is not None:
+            return Candidate(
+                path=_relative(directory, root),
+                source=kind,
+                version=version,
+                name=_package_name(kind.file, text),
+            )
+    return None
+
+
+def _assemble(root: Path, placement: Placement) -> list[Unit]:
+    """단위로 남은 후보로 단위를 만듭니다. id는 A10 순서로 지어 서로 겹치지 않습니다(A26).
+
+    미러로 접힌 후보는 id를 쓰지 않으므로, 단위로 남은 후보만 id 규칙을 거칩니다.
+    """
+    taken_ids: set[str] = set()
+    units: list[Unit] = []
+    for candidate in placement.units:
+        unit_id = _infer_id(root, candidate, taken_ids)
+        taken_ids.add(unit_id)
+        version = VersionSpec(
+            file=candidate.source.file,
+            key=candidate.source.key,
+            mirrors=placement.mirrors.get(candidate.path, []),
+        )
+        units.append(Unit(id=unit_id, path=candidate.path, version=version))
+    return units
+
+
 def _read_manifests(directory: Path) -> list[tuple[ManifestKind, str | None]]:
     """directory의 4종 매니페스트를 우선순위대로. 있는 파일만 담고, 읽지 못한 파일은 text가 None.
 
@@ -227,19 +270,16 @@ def _key_missing(root: Path, directory: Path, manifests: _Manifests) -> OpenQues
     return OpenQuestion(code="version-key-missing", unit=path, message=message)
 
 
-def _infer_id(
-    root: Path, source: ManifestKind, text: str | None, path: str, taken_ids: set[str]
-) -> str:
+def _infer_id(root: Path, candidate: Candidate, taken_ids: set[str]) -> str:
     """정본 매니페스트 이름에서 id를 만듭니다. 비었거나 겹치면 path에서 만듭니다.
 
     어느 쪽이든 C5의 id 규칙에 맞고 taken_ids와 겹치지 않습니다. 그래서 추정한 명세는
     `validate_spec`의 invalid-id·duplicate-id에 걸리지 않습니다.
     """
-    name = "" if text is None else read_package_name(text, source.file) or ""
-    candidate = _as_id(normalize_name(name))
-    if candidate and candidate not in taken_ids:
-        return candidate
-    return _fresh_id(_as_id(_path_id(root, path)), taken_ids)
+    from_name = _as_id(normalize_name(candidate.name or ""))
+    if from_name and from_name not in taken_ids:
+        return from_name
+    return _fresh_id(_as_id(_path_id(root, candidate.path)), taken_ids)
 
 
 def _path_id(root: Path, path: str) -> str:
@@ -297,12 +337,14 @@ def _scan_unit(
     )
     if baseline_mismatch is not None:
         mismatches.append(baseline_mismatch)
-    mirrors, mirror_values, unreadable = _scan_mirrors(unit, manifests)
+    mirrors, mirror_values, unreadable = _scan_mirrors(root, unit, manifests)
     version = unit.version.model_copy(
         update={"current": current, "baseline": baseline, "mirrors": mirrors}
     )
     facts = UnitFacts(
-        current=current, mirror_values=mirror_values, package_name=_package_name(unit, source)
+        current=current,
+        mirror_values=mirror_values,
+        package_name=_package_name(unit.version.file, source),
     )
     merged = unit.model_copy(update={"status": "existing", "version": version})
     return _UnitScan(merged, tuple(manifests), facts, tuple(mismatches), (*questions, *unreadable))
@@ -350,18 +392,74 @@ def _unreadable(unit: Unit, reason: str) -> OpenQuestion:
     return OpenQuestion(code="manifest-unreadable", unit=unit.id, message=message)
 
 
-def _package_name(unit: Unit, text: str | None) -> str | None:
-    """정본 매니페스트의 이름. 정본이 4종 밖이거나 이름이 없으면 None."""
-    file = unit.version.file
+def _package_name(file: str | None, text: str | None) -> str | None:
+    """매니페스트 file의 이름. file이 없거나 4종 밖이거나, 이름이 없거나 파싱에 실패하면 None.
+
+    발견에서는 후보의 정본 이름(id의 재료)을, 병합에서는 단위의 정본 이름(선언된 의존을
+    단위에 맞추는 기준)을 읽을 때 씁니다.
+    """
     if file is None:
         return None
     return _parsed(text, lambda content: read_package_name(content, file), None)
 
 
 def _scan_mirrors(
+    root: Path, unit: Unit, manifests: _Manifests
+) -> tuple[list[FileKey], tuple[MirrorValue, ...], list[OpenQuestion]]:
+    """단위의 미러를 정합니다(A29). 저작 중첩 미러가 앞에, 다시 계산한 같은 path 미러가 뒤에 옵니다."""
+    nested, nested_values, nested_questions = _scan_nested_mirrors(root, unit)
+    same_path, same_values, unreadable = _scan_same_path_mirrors(unit, manifests)
+    return [*nested, *same_path], (*nested_values, *same_values), [*nested_questions, *unreadable]
+
+
+def _scan_nested_mirrors(
+    root: Path, unit: Unit
+) -> tuple[list[FileKey], list[MirrorValue], list[OpenQuestion]]:
+    """저작된 중첩 미러(file에 "/"가 든 것)를 그대로 두고 값을 읽습니다(A29).
+
+    읽지 못한 미러는 목록에 둔 채 질문으로 알리고, 값을 비우고, 다른 미러는 계속 처리합니다.
+    """
+    mirrors: list[FileKey] = []
+    values: list[MirrorValue] = []
+    questions: list[OpenQuestion] = []
+    directory = _unit_dir(root, unit)
+    for mirror in unit.version.mirrors:
+        if "/" in mirror.file:  # 같은 path 미러의 file은 디렉터리 이름이 없습니다.
+            mirrors.append(mirror)
+            value, question = _read_nested_mirror(unit, directory, mirror)
+            if question is not None:
+                questions.append(question)
+            elif value is not None:
+                values.append(value)
+    return mirrors, values, questions
+
+
+def _read_nested_mirror(
+    unit: Unit, directory: Path, mirror: FileKey
+) -> tuple[MirrorValue | None, OpenQuestion | None]:
+    """중첩 미러 파일에서 값을 읽습니다. 파일이 없거나, 파싱에 실패했거나, 키가 없으면 값 대신 질문."""
+
+    def unreadable(reason: str) -> tuple[MirrorValue | None, OpenQuestion | None]:
+        question = _unreadable_mirror(unit, "중첩 미러", mirror.file, mirror.key, reason)
+        return None, question
+
+    text = _read_text(directory / mirror.file)
+    if text is None:
+        return unreadable(f"{mirror.file}이(가) 없거나 읽을 수 없습니다")
+    try:
+        value = read_value(text, mirror.file, mirror.key)
+    except ManifestParseError as e:
+        return unreadable(str(e))
+    if value is None:
+        return unreadable(f"{mirror.file}에 문자열 키 {mirror.key}이(가) 없습니다")
+    return MirrorValue(file=mirror.file, key=mirror.key, value=value), None
+
+
+def _scan_same_path_mirrors(
     unit: Unit, manifests: _Manifests
 ) -> tuple[list[FileKey], tuple[MirrorValue, ...], list[OpenQuestion]]:
-    """정본이 아닌 4종 중 기본 키가 있는 것을 미러로 다시 계산합니다. 저작 mirrors는 버립니다.
+    """같은 path의 정본 아닌 4종 중 기본 키가 있는 것을 미러로 다시 계산합니다. 저작 같은 path
+    미러는 버립니다(A29).
 
     파싱에 실패한 보조 매니페스트는 미러가 될 수 없고 정본과 같은지도 비교할 수 없으므로
     조용히 넘기지 않고 `manifest-unreadable` 질문으로 알립니다 (C8).
@@ -375,7 +473,9 @@ def _scan_mirrors(
         try:
             value = None if text is None else read_value(text, kind.file, kind.key)
         except ManifestParseError as e:
-            questions.append(_unreadable_mirror(unit, kind, e))
+            questions.append(
+                _unreadable_mirror(unit, "보조 매니페스트", kind.file, kind.key, str(e))
+            )
             continue
         if value is not None:
             mirrors.append(FileKey(file=kind.file, key=kind.key))
@@ -383,10 +483,11 @@ def _scan_mirrors(
     return mirrors, tuple(values), questions
 
 
-def _unreadable_mirror(unit: Unit, kind: ManifestKind, error: ManifestParseError) -> OpenQuestion:
+def _unreadable_mirror(unit: Unit, what: str, file: str, key: str, reason: str) -> OpenQuestion:
+    """미러 값을 읽지 못해 정본과 같은지 비교하지 못했다는 질문(A16 방식). what은 미러의 종류입니다."""
     message = (
-        f"{unit.id}의 보조 매니페스트 {kind.file}을(를) 읽을 수 없어 {kind.key} 값이 "
-        f"정본과 같은지 비교하지 못했습니다: {error}"
+        f"{unit.id}의 {what} {file}을(를) 읽을 수 없어 {key} 값이 "
+        f"정본과 같은지 비교하지 못했습니다: {reason}"
     )
     return OpenQuestion(code="manifest-unreadable", unit=unit.id, message=message)
 
