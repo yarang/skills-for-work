@@ -13,7 +13,7 @@ import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 
-from rf.planmodel import Plan, Row, Structure
+from rf.planmodel import ABSENT_FROM_BASELINE, Plan, Row, Structure
 from rf.report import SEVERITY, CheckResult
 
 _TITLE = "# 릴리스 계획: "
@@ -35,6 +35,8 @@ _NO_CURRENT = "→ {proposal}"
 _TODO = "버전 올림·CHANGELOG·태그"
 _RANGE_UPDATE = "; 범위 갱신: {provider} {range}"
 _NEW_TODO = "신규(생성은 2차)·초기 버전 {version}"
+# baseline에 없던 기존 단위의 신규 행(A31): 이미 있으니 생성이 아니고 올리지도 않습니다.
+_ABSENT_TODO = "baseline에 없던 단위·올리지 않음(현재 {version})"
 _NEW_ROW = "신규"
 _YES = "예"
 _NO = "아니오"
@@ -154,9 +156,13 @@ def _breakdown_row(row: Row, layers: Mapping[int, int]) -> str:
 
 
 def _todo(row: Row) -> str:
-    """변경·전이 행은 버전 올림·CHANGELOG·태그에 범위 갱신을 덧붙이고, 신규 행은 초기 버전을 씁니다."""
+    """변경·전이 행은 버전 올림·CHANGELOG·태그에 범위 갱신을 덧붙입니다. 신규 행은 초기 버전을 쓰되,
+    baseline에 없던 기존 단위(A31)는 이미 있으니 올리지 않는다는 할 일을 씁니다."""
     if row.kind == _NEW_ROW:
-        return _NEW_TODO.format(version=_NONE if row.to_version is None else row.to_version)
+        version = _NONE if row.to_version is None else row.to_version
+        if row.level.why == ABSENT_FROM_BASELINE:
+            return _ABSENT_TODO.format(version=version)
+        return _NEW_TODO.format(version=version)
     text = _TODO
     for update in row.range_updates:
         text += _RANGE_UPDATE.format(provider=update.provider, range=update.range)

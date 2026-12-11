@@ -12,7 +12,7 @@ plan.json·levels.json의 모델과 `dump_plan`·`load_plan`은 `rf.planmodel`�
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Literal
@@ -25,6 +25,7 @@ from rf.checks import (
     one_commit_one_unit,
     provider_first,
     single_source,
+    with_unreadable_new_providers,
 )
 from rf.errors import (
     LevelsError,
@@ -233,10 +234,11 @@ def _existing_plan(
     changes, found = _changes(spec, git)
     decided = _decided(spec, changes, scan.facts, levels)
     proposals = {c.unit.id: c.to_version for c in decided if c.to_version is not None}
-    pending = {c.unit.id for c in decided if c.to_version is None}
-    checks = _checks(spec, scan, changes, proposals, pending)
-    # 신규 행(A31)은 올라가지 않았으니 전이의 시작점과 "범위 충족" 설명의 제공자가 되지 않습니다(A32).
+    # 신규 행(A31)은 올라가지 않았으니 전이의 시작점과 "범위 충족" 설명의 제공자가 되지 않으며(A32),
+    # 수준을 정할 일이 없어 pending도 아닙니다.
     fresh = _fresh_ids(decided)
+    pending = {c.unit.id for c in decided if c.to_version is None} - fresh
+    checks = _checks(spec, scan, changes, proposals, pending, _unreadable_new(decided))
     raised = {unit_id: to for unit_id, to in proposals.items() if unit_id not in fresh}
     drafts, new_questions = _drafts(spec, decided, raised, scan.facts, _blocked(checks))
     questions = [*questions, *scan.questions, *found, *new_questions]
@@ -294,6 +296,13 @@ def _decided(
 def _fresh_ids(decided: Sequence[_Change]) -> set[str]:
     """baseline에 없던 단위, 곧 신규 행의 id (A30·A31)."""
     return {change.unit.id for change in decided if change.change.is_new}
+
+
+def _unreadable_new(decided: Sequence[_Change]) -> set[str]:
+    """현재 버전을 읽지 못한 신규 단위의 id. 신규 행의 from·to는 현재 버전이라 from이 None이면 읽지 못한 것입니다."""
+    return {
+        change.unit.id for change in decided if change.change.is_new and change.from_version is None
+    }
 
 
 def _reject_levels(levels: LevelsFile | None, decidable_ids: set[str], fresh_ids: set[str]) -> None:
@@ -587,11 +596,18 @@ def _checks(
     changes: Mapping[str, UnitChange],
     proposals: Mapping[str, str],
     pending: set[str],
+    unreadable_new: Collection[str] = frozenset(),
 ) -> list[CheckResult]:
-    """C11 순서대로 다섯 불변식을 냅니다. 각 함수가 안에서 target 정렬까지 합니다."""
+    """C11 순서대로 다섯 불변식을 냅니다. 각 함수가 안에서 target 정렬까지 합니다.
+
+    현재 버전을 읽지 못한 신규 단위(unreadable_new)는 pending이 아니어서 그 제공자의 항목이
+    통과로 남으므로, `with_unreadable_new_providers`가 그 사실을 알리는 결과로 바꿉니다.
+    """
     return [
         *provider_first(spec),
-        *consumer_range(spec, _current(scan.facts), proposals, pending),
+        *with_unreadable_new_providers(
+            consumer_range(spec, _current(scan.facts), proposals, pending), unreadable_new
+        ),
         *single_source(spec, scan.facts),
         *one_commit_one_unit(spec),
         *changed_same_version(changes, scan.facts),

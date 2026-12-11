@@ -13,6 +13,9 @@
 `rule-timeout` 질문으로 알립니다.
 직렬화(`to_toml`)는 None·빈 배열·빈 표인 키를 뺍니다. 기본값이 있는 필드는 다시 읽으면
 원래대로 채워집니다.
+저장소에서 파일을 읽는 길은 모두 `_read_text` 하나입니다. 심볼릭 링크를 따라 해석한 실제 경로가
+저장소 루트 밖이면 읽지 않으므로(C8, A18의 남은 제한 해소), 링크된 매니페스트·문서의 내용이
+값·의존·질문으로 새어 나가지 않습니다.
 어느 함수도 저장소에 쓰지 않습니다.
 """
 
@@ -182,7 +185,7 @@ def _candidates(root: Path) -> tuple[list[Candidate], list[OpenQuestion]]:
     candidates: list[Candidate] = []
     questions: list[OpenQuestion] = []
     for directory in _unit_directories(root):
-        manifests = _read_manifests(directory)
+        manifests = _read_manifests(root, directory)
         if not manifests:
             continue
         candidate = _candidate(root, directory, manifests)
@@ -229,7 +232,7 @@ def _assemble(root: Path, placement: Placement) -> list[Unit]:
     return units
 
 
-def _read_manifests(directory: Path) -> list[tuple[ManifestKind, str | None]]:
+def _read_manifests(root: Path, directory: Path) -> list[tuple[ManifestKind, str | None]]:
     """directory의 4종 매니페스트를 우선순위대로. 있는 파일만 담고, 읽지 못한 파일은 text가 None.
 
     plugin.json은 `.claude-plugin`의 부모가 단위 경로이므로 다른 3종과 같은 기준으로
@@ -239,7 +242,7 @@ def _read_manifests(directory: Path) -> list[tuple[ManifestKind, str | None]]:
     for kind in MANIFEST_KINDS:
         path = directory / kind.file
         if path.is_file():
-            found.append((kind, _read_text(path)))
+            found.append((kind, _read_text(path, root)))
     return found
 
 
@@ -323,8 +326,10 @@ def _scan_unit(
     if unit.status == "planned" and not _manifest_found(root, unit):
         return _UnitScan(unit, (), None)
     directory = _unit_dir(root, unit)
-    manifests = _read_manifests(directory)
-    source = _read_text(directory / unit.version.file) if unit.version.file is not None else None
+    manifests = _read_manifests(root, directory)
+    source = (
+        _read_text(directory / unit.version.file, root) if unit.version.file is not None else None
+    )
     current, questions = _scan_current(unit, source)
     mismatches: list[Mismatch] = []
     authored = unit.version.current
@@ -426,7 +431,7 @@ def _scan_nested_mirrors(
     for mirror in unit.version.mirrors:
         if "/" in mirror.file:  # 같은 path 미러의 file은 디렉터리 이름이 없습니다.
             mirrors.append(mirror)
-            value, question = _read_nested_mirror(unit, directory, mirror)
+            value, question = _read_nested_mirror(root, unit, directory, mirror)
             if question is not None:
                 questions.append(question)
             elif value is not None:
@@ -435,7 +440,7 @@ def _scan_nested_mirrors(
 
 
 def _read_nested_mirror(
-    unit: Unit, directory: Path, mirror: FileKey
+    root: Path, unit: Unit, directory: Path, mirror: FileKey
 ) -> tuple[MirrorValue | None, OpenQuestion | None]:
     """중첩 미러 파일에서 값을 읽습니다. 파일이 없거나, 파싱에 실패했거나, 키가 없으면 값 대신 질문."""
 
@@ -443,7 +448,7 @@ def _read_nested_mirror(
         question = _unreadable_mirror(unit, "중첩 미러", mirror.file, mirror.key, reason)
         return None, question
 
-    text = _read_text(directory / mirror.file)
+    text = _read_text(directory / mirror.file, root)
     if text is None:
         return unreadable(f"{mirror.file}이(가) 없거나 읽을 수 없습니다")
     try:
@@ -620,7 +625,7 @@ def _rule_additions(
     questions: list[OpenQuestion] = []
     for rule in spec.implicit_rules:
         pattern = regex.compile(rule.pattern)
-        for rel, text in _rule_texts(_unit_dir(root, unit), rule):
+        for rel, text in _rule_texts(root, _unit_dir(root, unit), rule):
             captured_units, timed_out = _captured_units(pattern, text)
             for captured in captured_units:
                 if captured in unit_ids and captured != unit.id and captured not in pairs:
@@ -643,11 +648,14 @@ def _rule_timeout(unit: Unit, rule: ImplicitRule, rel: str) -> OpenQuestion:
     return OpenQuestion(code="rule-timeout", unit=unit.id, message=message)
 
 
-def _rule_texts(directory: Path, rule: ImplicitRule) -> Iterator[tuple[str, str]]:
-    """규칙의 files 글롭에 맞는 파일을 경로 순으로 읽습니다(1 MiB 상한, UTF-8 errors="replace")."""
+def _rule_texts(root: Path, directory: Path, rule: ImplicitRule) -> Iterator[tuple[str, str]]:
+    """규칙의 files 글롭에 맞는 파일을 경로 순으로 읽습니다(1 MiB 상한, UTF-8 errors="replace").
+
+    저장소 밖으로 풀리는 파일은 `_read_text`가 읽지 않으므로 그 내용으로 의존을 찾지 않습니다.
+    """
     for rel, path in _walk_files(directory):
         if any(glob_match(rel, pattern) for pattern in rule.files):
-            text = _read_text(path, errors="replace")
+            text = _read_text(path, root, errors="replace")
             if text is not None:
                 yield rel, text
 
@@ -692,15 +700,33 @@ def _walk_files(root: Path) -> list[tuple[str, Path]]:
     return sorted(files)
 
 
-def _read_text(path: Path, errors: str = "strict") -> str | None:
-    """1 MiB 넘거나 일반 파일이 아니거나 읽을 수 없으면 None. 규칙이 읽는 파일은 errors="replace"로 부릅니다."""
+def _read_text(path: Path, root: Path, errors: str = "strict") -> str | None:
+    """1 MiB 넘거나 일반 파일이 아니거나 읽을 수 없으면 None. 규칙이 읽는 파일은 errors="replace"로 부릅니다.
+
+    심볼릭 링크를 따라 해석한 실제 경로가 저장소 루트 밖이면 읽지 않고 None입니다. 명세의
+    경로는 `unsafe-path`로 ".."과 절대 경로를 막지만 저장소 안의 링크가 밖 파일을 가리키는
+    것까지는 못 막습니다(A18의 남은 제한). 읽지 못한 매니페스트는 다른 읽지 못한 파일과 같은
+    규칙으로 처리됩니다 (`manifest-unreadable`, C8).
+    """
     try:
+        if not _inside_repository(path, root):
+            return None
         status = path.stat()
         if not stat_module.S_ISREG(status.st_mode) or status.st_size > _MAX_BYTES:
             return None
         return path.read_text(encoding="utf-8", errors=errors)
     except (OSError, UnicodeDecodeError):
         return None
+
+
+def _inside_repository(path: Path, root: Path) -> bool:
+    """path의 실제 경로가 저장소 루트의 실제 경로 안인지.
+
+    두 경로 모두 `realpath`로 해석합니다. 루트가 링크를 거쳐 주어진 경우(macOS의 /tmp처럼)
+    안쪽의 일반 파일까지 밖으로 보이면 안 되기 때문입니다. 없는 경로도 예외 없이 해석되므로
+    실제로 없는지는 호출자가 stat으로 봅니다.
+    """
+    return Path(os.path.realpath(path)).is_relative_to(Path(os.path.realpath(root)))
 
 
 def _absolute(path: Path) -> Path:

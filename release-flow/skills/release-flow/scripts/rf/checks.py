@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import itertools
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import PurePosixPath
 from string import Formatter
 from typing import Literal
@@ -26,6 +26,12 @@ from rf.versions import _same_version, canonical, check_range_syntax, range_cont
 # externals.ref 끝의 "-v<버전>"(C11). 버전 자리는 PEP 440으로 다시 검증합니다.
 _EXTERNAL_VERSION = re.compile(r"-v(?P<v>[0-9][0-9A-Za-z.+-]*)$")
 _SCOPE_PLACEHOLDER = "id"
+# consumer-range의 target "<소비자>→<제공자>"(C11). 단위 id에는 "→"가 들어갈 수 없습니다(C5).
+_CONSUMER_ARROW = "→"
+_IN_RANGE = "범위 안"
+_UNREADABLE_NEW_PROVIDER = (
+    "제공자 {provider}의 현재 버전을 읽을 수 없어 범위를 비교하지 못했습니다 (baseline에 없던 단위)"
+)
 
 
 def provider_first(spec: Spec) -> list[CheckResult]:
@@ -154,7 +160,7 @@ def _range_result(
     pending: set[str],
 ) -> CheckResult:
     """의존 항목 하나의 판정(C11 표의 순서). external_ref는 제공자가 externals일 때만 있습니다."""
-    target = f"{consumer}→{dependency.unit}"
+    target = f"{consumer}{_CONSUMER_ARROW}{dependency.unit}"
     range_text = dependency.range
     if range_text is None:
         return _result("consumer-range", "pass", target, "범위 미지정")
@@ -175,7 +181,7 @@ def _range_result(
     proposal = proposed.get(dependency.unit)
     if proposal is not None and not range_contains(range_text, proposal):
         return _result("consumer-range", "warn", target, f"제안 {proposal}가 범위 밖 → 전이")
-    return _result("consumer-range", "pass", target, "범위 안")
+    return _result("consumer-range", "pass", target, _IN_RANGE)
 
 
 def _is_readable_range(range_text: str) -> bool:
@@ -196,6 +202,33 @@ def _external_version(ref: str) -> str | None:
         return canonical(match.group("v"))
     except VersionFormatError:
         return None
+
+
+def with_unreadable_new_providers(
+    results: Sequence[CheckResult], unreadable_new: Collection[str]
+) -> list[CheckResult]:
+    """`consumer_range` 결과에서 현재 버전을 읽지 못한 신규 단위를 가리키는 항목을 그 사실을 알리는
+    warn으로 바꿉니다. 개수·target·순서는 그대로입니다.
+
+    신규 단위는 수준을 정할 일이 없어 pending이 아니고(A31), 제안값은 현재 버전입니다(A32).
+    그 값을 읽지 못한 제공자는 `consumer_range`가 "현재도 범위 밖"만 건너뛰고 볼 제안값이 없으니
+    통과로 남습니다. 현재 버전을 읽을 수 없다는 사실은 그 단위의 `manifest-unreadable` 질문이
+    이미 알리므로(A27 방식) 여기서는 질문을 내지 않고 이 결과의 detail에만 적습니다. 범위가 없거나
+    읽을 수 없는 항목은 현재 버전과 비교할 일이 없어 그대로 둡니다.
+    """
+    return [_rejudged(result, unreadable_new) for result in results]
+
+
+def _rejudged(result: CheckResult, unreadable_new: Collection[str]) -> CheckResult:
+    """통과로 남은 의존 항목 가운데 제공자가 unreadable_new인 것을 warn으로, 나머지는 그대로 돌려줍니다."""
+    target = result.target or ""
+    _, _, provider = target.partition(_CONSUMER_ARROW)
+    if result.name != "consumer-range" or result.detail != _IN_RANGE:
+        return result
+    if provider not in unreadable_new:
+        return result
+    detail = _UNREADABLE_NEW_PROVIDER.format(provider=provider)
+    return _result("consumer-range", "warn", target, detail)
 
 
 # ── single_source ──

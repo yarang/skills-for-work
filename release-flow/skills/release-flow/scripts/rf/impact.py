@@ -18,19 +18,31 @@ from typing import Literal
 from rf.errors import ManifestParseError, PrereleaseBumpError, RangeSyntaxError, VersionFormatError
 from rf.gitq import Git
 from rf.manifests import read_value
+from rf.planmodel import ABSENT_FROM_BASELINE
 from rf.report import OpenQuestion
 from rf.scan import glob_match
 from rf.spec import Spec, Unit, effective_key
 from rf.versions import bump, check_version_format, range_contains
+
+__all__ = [
+    "ABSENT_FROM_BASELINE",
+    "Propagation",
+    "Transfer",
+    "UnitChange",
+    "propagate",
+    "unit_changes",
+]
+"""바깥이 쓰는 이름. `ABSENT_FROM_BASELINE`은 plan.json의 `level.why` 값이라 `rf.planmodel`이 정본입니다(A12).
+
+신규 행의 level.why(A31)와 `changed-same-version`의 detail(A32)이 같은 뜻으로 쓰므로 바깥의
+`from rf.impact import ABSENT_FROM_BASELINE`을 위해 그대로 다시 내보냅니다.
+"""
 
 logger = logging.getLogger(__name__)
 
 _ROOT = "."
 # 요약에는 변경 파일과 계약 일치를 각각 앞 20개까지만 적습니다(C10).
 _SUMMARY_HEAD = 20
-# baseline 커밋에 단위 path가 없다는 사실의 문구. 신규 행의 level.why(A31)와
-# changed-same-version의 detail(A32)이 같은 뜻으로 씁니다.
-ABSENT_FROM_BASELINE = "baseline에 없던 단위입니다"
 
 
 @dataclass(frozen=True, slots=True)
