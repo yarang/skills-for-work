@@ -2,6 +2,8 @@
 
 > 구현 결과 반영(개정, 2026-12-10): 구현 뒤 확정한 보완 A1~A22(`docs/designs/2026-12-09-release-flow-plugin.md`의 「계약 보완」·「구현 후 확정·개정」)를 §3·§5·§7에 반영했습니다. 바뀐 곳은 §3 범위 문법·템플릿·`implicit_rules` 정규식, §5 읽지 못하는 버전, §7 결정 기록(D20)입니다.
 
+> 실사용 시험 반영(개정, 2026-12-11): 같은 설계서 「실사용 시험 반영 설계」의 A28·A29를 §3 `mirrors` 주석, §4 소유권 표(중첩 미러는 저작 소유), §5 중첩 매니페스트 문단에 반영했습니다.
+
 새 독립 플러그인 `release-flow`의 중심 계약입니다. 두 모드(기존·신규)가 모두 이 명세를 거쳐 같은 계획표를 만듭니다. 흐름은 `2026-12-09-release-flow-modes.mmd`를 봅니다.
 
 ## 1. 범위
@@ -49,6 +51,8 @@ why    = "플러그인마다 배포·설치가 따로라서"     # 선택. 분�
   current  = "0.6.0"                       # 선택. 있으면 스캔 결과와 대조만 한다
   baseline = "work-standards-v0.6.0"       # 선택. 태그 또는 커밋
   mirrors  = []                            # 선택. 같은 버전이 적힌 다른 위치 [{file,key}]
+                                           #   같은 path의 미러는 스캔이 다시 계산한다.
+                                           #   path에 "/"가 든 중첩 미러(예: "sub/pyproject.toml")는 저작값이다
 
   [units.contract]                         # 선택. 없으면 bump 수준을 사람이 고른다
   public = ["skills/*/SKILL.md", "agents/*.md", "hooks/*"]
@@ -102,8 +106,8 @@ pattern = '(?P<unit>[a-z-]+):[a-z-]+'      # 캡처 그룹 unit이 단위 id와 
 
 | 소유 | 필드 | 재스캔 때 |
 |---|---|---|
-| 스캔(추정) | `version.current`, `version.baseline`, `version.mirrors`, 매니페스트에 선언된 `depends_on`(`via = "declared"`) | 항상 다시 계산해 덮어씀 |
-| 저작(사람) | `id`, `path`, `kind`, `why`, `version.file/key`, `contract`, `check`, `via = "implicit"`인 `depends_on`, `implicit_rules`, `conventions` | 건드리지 않음 |
+| 스캔(추정) | `version.current`, `version.baseline`, 같은 path의 `version.mirrors`, 매니페스트에 선언된 `depends_on`(`via = "declared"`) | 항상 다시 계산해 덮어씀 |
+| 저작(사람) | `id`, `path`, `kind`, `why`, `version.file/key`, path에 `/`가 든 `version.mirrors`(중첩 미러), `contract`, `check`, `via = "implicit"`인 `depends_on`, `implicit_rules`, `conventions` | 건드리지 않음. 중첩 미러는 값을 읽어 정본과 비교 |
 
 - 추정값과 저작값이 어긋나면(예: 명세의 의존 범위와 매니페스트의 실제 범위) 덮어쓰지 않고 **불일치로 보고**합니다.
 - `status = "planned"` 단위는 스캔할 대상이 없으므로 전부 저작값입니다. 스캔이 그 `path`에서 매니페스트를 발견하면 `existing`으로 바뀌고 추정 필드는 스캔이 채웁니다. 신규 모드에서 기존 모드로 넘어가는 경로가 이 규칙 하나로 처리됩니다.
@@ -122,6 +126,8 @@ pattern = '(?P<unit>[a-z-]+):[a-z-]+'      # 캡처 그룹 unit이 단위 id와 
 신규 모드에서는 이 4종 중 하나를 고르면 `version.file/key` 기본값이 채워집니다. 4종에 없으면 `version.file/key`를 직접 적습니다. 내장 표를 늘리지 않고 범위 밖 매니페스트를 받는 방법입니다. 읽을 수 있는 형식은 `.json`과 `.toml`뿐입니다.
 
 버전은 PEP 440으로 읽고 release는 세 자리까지입니다. 정본의 버전이 이 형식이 아니면(`0.0.0-development`, `1.2.3.4`) 읽지 못한 것으로 보고 `manifest-unreadable` 질문(확인 못 함)입니다. 한 단위에 정본이 아닌 4종 매니페스트가 있고 그 파싱에 실패해도 같은 질문으로 알립니다(정본과 같은지 비교하지 못함).
+
+**중첩 매니페스트(A28).** 스캔(`infer_spec`)은 다른 단위 후보의 path 아래에 있는 후보 가운데 정본이 `plugin.json`이 아니고 버전이 같은(표기까지 같은) 것을 단위로 두지 않고 그 상위 단위의 미러로 둡니다. 상위의 `version.mirrors`에 `{ file = "<상위 path에서 뗀 상대 경로>/<file>", key = <key> }`(예: `skills/release-flow/pyproject.toml`, `project.version`)를 더합니다. 가장 가까운 상위 후보 하나에만 붙습니다. 루트(`.`) 단위가 있으면 그 아래 같은 버전의 `plugin.json` 아닌 패키지가 모두 접힙니다. 버전이 다르거나 정본이 `plugin.json`이면 별도 단위이고 `one-commit-one-unit` 경고는 그대로 납니다. 합친 사실은 `-v`일 때 stderr 정보 로그로 남습니다. "버전이 같으면 미러"는 추정이므로, 독립 패키지는 버전을 다르게 하거나 명세에 단위로 직접 적어야 합니다.
 
 ## 6. 불변식과 필드
 
@@ -148,6 +154,7 @@ pattern = '(?P<unit>[a-z-]+):[a-z-]+'      # 캡처 그룹 unit이 단위 id와 
 | D12 | 단위에 선택적 저작 필드 `why` 추가 (개정) | 분리 근거가 질의 뒤에 사라지면 과분할을 되돌릴 근거가 없음 |
 | D20 | 범위 문법은 PEP 440 SpecifierSet(공백→쉼표, `~`→`~=` 정규화). 명세의 읽지 못하는 범위는 `invalid-range`, 매니페스트 선언은 경고 (개정, 구현 후 확정) | `packaging`을 쓰면 직접 구현 없이 정확한 범위 판정. 결정 기록은 `…-skill-layout.md` §8, `^`의 구분은 설계서 A13 |
 | A19~A22 | `implicit_rules.pattern`은 `regex`로 실행하고 규칙·파일 쌍마다 2초 상한, 초과 시 `rule-timeout` (개정, 설계서 「구현 후 확정·개정」) | 저장소 파일에 임의 패턴을 돌리므로 ReDoS를 막아야 함 |
+| A28·A29 | 버전이 같은 중첩 매니페스트는 상위 단위의 미러로 접고, path에 `/`가 든 중첩 미러는 저작 소유 (개정, 설계서 「실사용 시험 반영 설계」) | 플러그인과 그 안의 패키지가 같은 버전이면 둘로 잡혀 `one-commit-one-unit` 경고가 남. 같은 path 미러는 예전처럼 스캔 소유 |
 
 ## 8. 남은 일 (스키마 밖)
 

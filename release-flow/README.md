@@ -75,6 +75,16 @@ claude plugin install release-flow@skills-for-work
 
 **읽지 못하는 범위.** npm의 `^0.2.0`, `workspace:*`, Cargo의 `"0.2"`는 PEP 440 범위가 아니어서 해석하지 못합니다. 명세의 `depends_on.range`에 직접 쓰면 오류(`invalid-range`, 종료 코드 2)로 거절합니다. 매니페스트에서 읽은 선언 의존 범위라면 「소비자 범위」 검사가 "범위 해석 불가" 경고로만 알리고 전이 계산에서는 건너뜁니다.
 
+**플러그인 사이의 의존.** 스캔이 읽는 선언 의존은 `package.json`, `pyproject.toml`, `Cargo.toml`에 적힌 것뿐입니다. `plugin.json`에는 의존을 적는 필드가 없어 플러그인 사이의 의존은 스캔되지 않습니다. 플러그인이 다른 플러그인을 쓰면 명세의 `[[units.depends_on]]`에 직접 적습니다. `via`는 필수이고, 직접 적은 항목은 `implicit`입니다.
+
+```toml
+[[units.depends_on]]
+unit  = "shared"          # 제공자 단위의 id
+range = ">=0.2.0 <0.3"    # PEP 440 범위
+via   = "implicit"
+note  = "공용 단위의 스킬을 참조"
+```
+
 **템플릿.** `conventions.tag_format`은 `{id}`·`{version}`, `commit_scope`는 `{id}`만 자리 표시자로 쓸 수 있습니다. 이름만 쓸 수 있고 서식 지정(`{id:>6}`)이나 변환 지정자(`{id!r}`)가 붙으면 `invalid-template` 오류(종료 코드 2)입니다.
 
 **암묵 규칙의 정규식.** `implicit_rules[].pattern`은 표준 `re`가 아니라 `regex` 패키지로 컴파일하고 실행합니다. 저장소에서 온 파일에 임의의 패턴을 돌리므로 규칙·파일 쌍마다 2초 상한을 둡니다(ReDoS 방어). 상한을 넘으면 그 규칙은 그 단위의 남은 파일에 적용하지 않고(규칙당 한 번만 기다립니다) 「열린 질문」에 `rule-timeout`(확인 못 함, 종료 코드 3)을 올립니다. 그때까지 찾은 의존은 그대로 두고 다른 규칙과 단위는 계속 처리합니다.
@@ -94,6 +104,24 @@ claude plugin install release-flow@skills-for-work
 
 `version.file`에 이 4종 중 하나를 적으면 `version.key`는 생략할 수 있습니다.
 
+**중첩 매니페스트.** 한 단위 경로 아래에 다른 매니페스트가 있고 둘의 버전이 같으면, `scan`은 안쪽을 단위로 두지 않고 바깥 단위의 `version.mirrors`로 합칩니다. 플러그인과 그 안의 패키지가 같은 버전으로 검나는 일이 많아서입니다. 합친 미러는 경로에 `/`가 들어간 형태입니다. 아래는 이 플러그인 디렉터리(`release-flow/`)를 `scan`한 결과의 단위 하나입니다.
+
+```toml
+[units.version]
+file = ".claude-plugin/plugin.json"
+key = "version"
+mirrors = [
+    { file = "skills/release-flow/pyproject.toml", key = "project.version" },
+]
+```
+
+- 안쪽의 정본이 `plugin.json`이거나 버전이 다르면(표기만 달라도) 단위로 두고 「한 커밋 한 단위」 경고가 납니다.
+- 저장소 루트(`.`) 단위가 있으면 그 아래 같은 버전의 `plugin.json` 아닌 패키지가 모두 접힙니다. 독립 패키지로 다루려면 버전을 다르게 하거나 명세에 단위로 직접 적습니다.
+- 합친 사실은 `-v`를 붙여야 stderr의 정보 로그로 보입니다.
+- 같은 경로의 미러(정본 옆의 다른 매니페스트)는 스캔이 다시 계산하므로 명세에 적어도 스캔이 버립니다. 중첩 미러는 저작값이라 `scan` 출력에 들어가고 `plan`이 그대로 두고 값을 읽습니다. 미러 값이 정본과 다르면 「버전 정본 한 곳」이 차단(종료 코드 4)이고, 읽지 못하면 `manifest-unreadable` 질문입니다.
+
+**baseline에 없던 단위.** baseline 커밋에 단위 경로 아래 파일이 하나도 없었으면 그 단위는 신규 단위입니다. `plan`은 신규 단위를 올리지 않고 `신규` 행(수준 `initial`, 현재 → 제안이 같음)으로 내며 열린 질문을 남기지 않습니다. 계획표의 할 일은 `baseline에 없던 단위·올리지 않음(현재 <현재 버전>)`입니다(예: `현재 0.1.0`). baseline에 경로는 있는데 매니페스트만 읽지 못한 단위는 신규가 아니고 확인 못 함(종료 코드 3)입니다.
+
 모델이 쓰는 유일한 입력이 `levels.json`입니다. 변경 행의 올림 수준과 근거를 적습니다.
 
 ```json
@@ -107,11 +135,14 @@ claude plugin install release-flow@skills-for-work
 
 `basis`는 `estimate`(모델이 diff 요약으로 추정) 또는 `user`(사람이 고름)입니다. 계약과 일치하는 파일이 바뀐 행은 둘 다 적용되고, 계약이 없거나 일치 파일이 없는 행은 `user`만 적용됩니다(`estimate`는 무시하고 경고).
 
+수준이 비어 있는 행의 질문(`level-needs-estimate`, `level-needs-user`)에는 변경 파일과 계약 일치의 개수만 적습니다(예: `변경 파일 3개, 계약 일치 1개`). 파일 목록은 `plan.json`의 `rows[].changed_files`에서 읽습니다. baseline에 없던 단위는 수준을 정할 일이 없으므로 `levels.json`에 적지 않습니다(적으면 종료 코드 2).
+
 ## 한계
 
 - 1차는 계획 출력까지입니다. 파일 생성, 버전 올림, 커밋, 태그, 푸시는 하지 않습니다. 예외는 신규 모드의 `release-flow.toml` 한 파일입니다.
 - 버전 파일은 `.json`과 `.toml`만 읽습니다. 그 밖은 확인 못 함(종료 코드 3)이 됩니다.
 - 정본 매니페스트를 읽지 못하거나 그 버전이 PEP 440이 아니거나(release가 네 자리 이상 포함), 파싱에 실패한 보조 매니페스트가 있으면 `manifest-unreadable` 질문(확인 못 함, 종료 코드 3)입니다.
+- 심볼릭 링크 따라 해석한 실제 경로가 저장소 밖이면 읽지 않습니다. 저장소 안을 가리키는 링크는 읽습니다. 저장소 밖을 가리키는 정본은 `manifest-unreadable` 질문(확인 못 함, 종료 코드 3)으로 알립니다.
 - 사전 릴리스·dev·local 버전은 올림 수준을 사람이 정합니다.
 
 ## 설명서

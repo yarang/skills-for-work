@@ -2,6 +2,8 @@
 
 > 구현 결과 반영(개정, 2026-12-10): §2의 기준 커밋, §4의 종료 코드 설명, §5의 JSON 정본을 구현(`rf/planmodel.py`, `rf/report.py`, `rf/render.py`)에 맞췄습니다. `level.basis`의 `user`(Q1), 행과 최상위의 확장 필드, 열린 질문 코드가 추가되었습니다.
 
+> 실사용 시험 반영(개정, 2026-12-11): `docs/designs/2026-12-09-release-flow-plugin.md` 「실사용 시험 반영 설계」의 A30~A33을 §3 신규 행과 §5(`changed_files`, 수준 질문 문구)에 반영했습니다.
+
 `2026-12-09-release-flow-schema.md`의 구조 명세를 입력으로, 1차 범위(읽기 전용)의 출력인 계획표의 형식을 정합니다. 흐름은 `2026-12-09-release-flow-modes.mmd`를 봅니다.
 
 ## 1. 원칙
@@ -48,7 +50,9 @@
 |---|---|---|
 | 변경 | `baseline` 이후 `path`에 diff가 있음 | 모델 `[추정]`. `contract`와 일치하는 변경 파일이 없으면 비워 두고 사람에게 묻는다 |
 | 전이 | 제공자가 올라서 소비자 범위가 깨짐 | 스크립트 `[사실]`. 범위 갱신뿐이면 patch |
-| 신규 | `status = "planned"` | `initial` 그대로 `[사실]` |
+| 신규 | `status = "planned"`이거나, baseline 커밋에 `path` 아래 파일이 하나도 없던 기존 단위(A30) | `initial` 그대로 `[사실]` |
+
+신규 행은 둘로 나뉘고 할 일 문구가 다릅니다(A31). `planned` 단위는 `현재`가 비고 `제안`에 `initial`이 들어가며 할 일이 `신규(생성은 2차)·초기 버전 <initial>`입니다. baseline에 없던 단위는 이미 있으니 올리지 않습니다. `현재 → 제안`이 같고(현재 버전을 읽지 못했으면 `→ —`) 수준은 `initial [사실]`, 근거는 `baseline에 없던 단위입니다`이며 할 일이 `baseline에 없던 단위·올리지 않음(현재 <현재 버전>)`입니다. 이 행은 수준 질문을 내지 않고 전이의 시작점이 되지 않으며(A32), 「변경 후 버전 그대로」 검사는 통과로 처리합니다. 이 단위를 `levels.json`이 가리키면 종료 코드 2입니다.
 
 변경 없음 단위와, 제공자가 올랐어도 소비자 범위가 여전히 충족되는 단위는 행으로 만들지 않고 「변경 없음」에 이유와 함께 적습니다.
 
@@ -99,7 +103,7 @@
 | 최상위 | `head` | 기준 커밋. 커밋이 없거나 git을 쓸 수 없으면 `null` |
 | 최상위 | `structure` | 신규 모드(`mode`가 `new`)일 때만 있고 아니면 `null`. `units`(`id`·`path`·`manifest`·`initial`·`why`), `dependencies`(`provider`·`consumer`·`range`·`via`), `undecided`(`<단위>: version.file` 목록) |
 | 행 | `verify` | 명세의 `check.verify`. 없으면 `null` |
-| 행 | `changed_files` | baseline 뒤 바뀐 파일(`--repo`·단위 기준 상대 경로, 정렬). 전이·신규 행은 빈 목록 |
+| 행 | `changed_files` | baseline 뒤 바뀐 파일(`--repo`·단위 기준 상대 경로, 정렬). 전이 행과 `planned` 단위의 신규 행은 빈 목록. baseline에 없던 단위의 신규 행은 `base..HEAD` 결과가 그대로 들어감 |
 | 행 | `range_updates` | 전이 행의 범위 갱신 목록(`provider`·`range`·`provider_to`) |
 | `checks[]` | `target` | 단위 id, `소비자→제공자`, `a, b` 등. 없으면 `null` |
 | `unchanged[]` | `id`, `reason` | 행이 되지 않은 단위와 이유 |
@@ -110,6 +114,7 @@
 - `level.basis`는 `fact` | `estimate` | `user`입니다(`user`는 사람이 고른 수준, Q1). 계획표에는 `[사실]`·`[추정]`·`[사용자]`로 나옵니다.
 - `kind`는 `변경` | `전이` | `신규`입니다.
 - `open_questions[].code`는 14개이고 수준이 고정입니다. 경고(종료 코드 1)는 `level-needs-estimate`, `level-needs-user`, `estimate-ignored`, `provider-level-pending`, `prerelease-bump`, `undecided`, `no-spec`, `version-key-missing`, `external-version-unknown`이고, 확인 못 함(종료 코드 3)은 `no-baseline`, `manifest-unreadable`, `git-unavailable`, `new-mode`, `rule-timeout`입니다.
+- `level-needs-estimate`·`level-needs-user`의 `message`는 `<단위>의 올림 수준이 정해지지 않았습니다 (변경 파일 N개, 계약 일치 K개)`입니다(A33). 파일 목록은 메시지에 없고 행의 `changed_files`와 `level.why`(diff 요약)에 있습니다.
 - 데이터 모델은 `rf/planmodel.py`에 있고(`levels.json`·`plan.json` 모델과 `dump_plan`·`load_plan`), 질문 코드와 `Mismatch`·`CheckResult` 같은 공용 잎 모델은 `rf/report.py`에 있습니다. `rf/plan.py`는 계산만 하고 모델 이름을 다시 내보냅니다. `rf/render.py`는 `rf.planmodel`만 import합니다(설계서 A12).
 
 ## 6. 결정 기록
