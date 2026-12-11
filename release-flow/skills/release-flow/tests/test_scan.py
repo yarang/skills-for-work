@@ -160,6 +160,11 @@ class FakeGit:
     def show(self, rev: str, file: str) -> str | None:
         return None
 
+    def has_path(self, rev: str, path: str) -> bool:
+        """A30. 이 가짜는 파일을 모르고 신규 단위 판정은 `unit_changes`(C10)의 일이므로, 여기서는
+        어느 단위도 신규으로 보지 않도록 언제나 True입니다(루트 "."도 True)."""
+        return True
+
 
 def _git(fake: FakeGit) -> Git:
     """FakeGit이 Git Protocol을 만족하는지 mypy가 확인하도록 합니다."""

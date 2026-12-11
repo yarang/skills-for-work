@@ -35,7 +35,7 @@ from rf.errors import (
 )
 from rf.gitq import Git
 from rf.graph import find_cycle, topo_layers
-from rf.impact import Transfer, UnitChange, propagate, unit_changes
+from rf.impact import ABSENT_FROM_BASELINE, Transfer, UnitChange, propagate, unit_changes
 from rf.planmodel import (
     Level,
     LevelEntry,
@@ -92,7 +92,9 @@ _NEW_MODE_MESSAGE = "명세도 매니페스트도 없어 신규 모드로 계획
 _GIT_UNAVAILABLE_MESSAGE = (
     "{unit}의 변경을 비교할 수 없습니다. git을 사용할 수 없어 영향 분석을 하지 않았습니다"
 )
-_LEVEL_UNDECIDED_MESSAGE = "{unit}의 올림 수준이 정해지지 않았습니다: {summary}"
+_LEVEL_UNDECIDED_MESSAGE = (
+    "{unit}의 올림 수준이 정해지지 않았습니다 (변경 파일 {n}개, 계약 일치 {k}개)"
+)
 _ESTIMATE_IGNORED_MESSAGE = (
     "{unit}의 추정 수준을 무시했습니다. 계약과 일치하는 변경 파일이 없습니다"
 )
@@ -233,11 +235,14 @@ def _existing_plan(
     proposals = {c.unit.id: c.to_version for c in decided if c.to_version is not None}
     pending = {c.unit.id for c in decided if c.to_version is None}
     checks = _checks(spec, scan, changes, proposals, pending)
-    drafts, new_questions = _drafts(spec, decided, proposals, scan.facts, _blocked(checks))
+    # 신규 행(A31)은 올라가지 않았으니 전이의 시작점과 "범위 충족" 설명의 제공자가 되지 않습니다(A32).
+    fresh = _fresh_ids(decided)
+    raised = {unit_id: to for unit_id, to in proposals.items() if unit_id not in fresh}
+    drafts, new_questions = _drafts(spec, decided, raised, scan.facts, _blocked(checks))
     questions = [*questions, *scan.questions, *found, *new_questions]
     questions += [question for change in decided for question in change.questions]
     row_ids = {draft.unit.id for draft in drafts}
-    unchanged = _unchanged(spec, changes, proposals, row_ids)
+    unchanged = _unchanged(spec, changes, raised, row_ids)
     return _finish(
         "existing",
         spec_source,
@@ -281,15 +286,27 @@ def _decided(
         for unit in spec.units
         if unit.id in changes and changes[unit.id].changed_files
     ]
-    _reject_levels(levels, {c.unit.id for c in decided if not c.already_bumped})
+    decidable = {c.unit.id for c in decided if not c.already_bumped}
+    _reject_levels(levels, decidable, _fresh_ids(decided))
     return decided
 
 
-def _reject_levels(levels: LevelsFile | None, undecided_ids: set[str]) -> None:
-    """levels.json 항목은 수준 미정인 「변경」 행의 id여야 합니다 (C12)."""
+def _fresh_ids(decided: Sequence[_Change]) -> set[str]:
+    """baseline에 없던 단위, 곧 신규 행의 id (A30·A31)."""
+    return {change.unit.id for change in decided if change.change.is_new}
+
+
+def _reject_levels(levels: LevelsFile | None, decidable_ids: set[str], fresh_ids: set[str]) -> None:
+    """levels.json 항목은 수준 미정인 「변경」 행의 id여야 합니다 (C12).
+
+    baseline에 없던 단위는 올리지 않으니 수준을 정할 일이 없어 먼저 거절합니다 (A31).
+    """
     if levels is None:
         return
-    stray = sorted(set(levels.levels) - undecided_ids)
+    named_fresh = sorted(fresh_ids & set(levels.levels))
+    if named_fresh:
+        raise LevelsError(f"levels.json 항목이 {ABSENT_FROM_BASELINE}: {', '.join(named_fresh)}")
+    stray = sorted(set(levels.levels) - decidable_ids)
     if stray:
         raise LevelsError(
             "levels.json 항목이 수준 미정인 변경 행이 아닙니다 "
@@ -307,13 +324,16 @@ def _decide(
     levels: LevelsFile | None,
     pre_1_0_breaking: Literal["minor", "major"],
 ) -> _Change:
-    """이미 올린 행은 사실로, 나머지는 levels.json 규칙(C12)으로 수준을 정합니다.
+    """baseline에 없던 단위는 신규 행으로, 이미 올린 행은 사실로, 나머지는 levels.json 규칙(C12)으로
+    수준을 정합니다.
 
     「이미 올림」은 baseline 시점 버전과 현재 버전이 PEP 440으로 다를 때입니다. 표기만
     다른 같은 버전("v0.2.2"와 "0.2.2")은 올리지 않은 변경 행입니다 (C13 규칙 5).
     """
     current = None if facts is None else facts.current
     baseline_version = change.baseline_version
+    if change.is_new:
+        return _fresh(unit, change, current)
     if (
         baseline_version is not None
         and current is not None
@@ -340,10 +360,22 @@ def _bumped(unit: Unit, change: UnitChange, baseline_version: str, current: str)
     return _Change(unit, change, baseline_version, current, level, already_bumped=True)
 
 
+def _fresh(unit: Unit, change: UnitChange, current: str | None) -> _Change:
+    """baseline에 없던 단위의 신규 행 (A31): 현재 → 현재로 올리지 않고 수준은 initial [사실].
+
+    비교할 baseline이 없으니 수준을 정할 일이 없어 질문도 내지 않습니다.
+    """
+    level = Level(value=_INITIAL, basis=_FACT, why=ABSENT_FROM_BASELINE)
+    return _Change(unit, change, current, current, level)
+
+
 def _undecided(unit: Unit, change: UnitChange, current: str | None) -> _Change:
     """수준 미정인 변경 행: 계약 일치가 있으면 모델에게, 없으면 사람에게 묻습니다 (D8)."""
     code: QuestionCode = "level-needs-estimate" if change.contract_matched else "level-needs-user"
-    message = _LEVEL_UNDECIDED_MESSAGE.format(unit=unit.id, summary=change.summary)
+    # 파일 목록은 행의 level.why와 changed_files에 있으니 질문에는 개수만 적습니다 (A33).
+    message = _LEVEL_UNDECIDED_MESSAGE.format(
+        unit=unit.id, n=len(change.changed_files), k=len(change.contract_matched)
+    )
     level = Level(value=None, basis="estimate", why=change.summary)
     return _Change(
         unit, change, current, None, level, questions=(_question(code, unit.id, message),)
@@ -409,9 +441,11 @@ def _drafts(
 
 
 def _change_draft(change: _Change) -> _Draft:
+    """변경 파일이 있는 단위의 행. baseline에 없던 단위는 신규 행입니다 (A31)."""
+    kind: RowKind = "신규" if change.change.is_new else "변경"
     return _Draft(
         change.unit,
-        "변경",
+        kind,
         change.from_version,
         change.to_version,
         change.level,
@@ -607,7 +641,8 @@ def _new_plan(
 ) -> Plan:
     """모든 단위가 planned이면 신규 행과 구조안을 만듭니다. 순환이면 행을 만들지 않습니다 (규칙 4)."""
     spec = scan.spec
-    _reject_levels(levels, set())
+    # planned 단위의 신규 행은 levels.json이 가리킬 수 없으니(C12) 빈 집합과 비교합니다.
+    _reject_levels(levels, set(), set())
     checks = _checks(spec, scan, {}, {}, set())
     drafts, questions = _drafts(spec, [], {}, scan.facts, _blocked(checks))
     return _finish(

@@ -22,6 +22,7 @@ _TIMEOUT_SECONDS = 60
 _COMMON_OPTIONS = ("-c", "core.quotepath=off", "-c", "core.fsmonitor=false")
 _FORBIDDEN_CHARS = ("\0", "\n")
 _REV_NOT_FOUND = 1
+_ROOT = "."
 _COMMIT_SUFFIX = "^{commit}"
 
 
@@ -44,6 +45,10 @@ class Git(Protocol):
 
     def show(self, rev: str, file: str) -> str | None:
         """그 rev에 파일이 없으면 None."""
+        ...
+
+    def has_path(self, rev: str, path: str) -> bool:
+        """그 rev의 트리에 path 아래 추적 파일이 하나라도 있으면 True. 루트 "."는 언제나 True."""
         ...
 
 
@@ -100,6 +105,19 @@ class SubprocessGit:
         if not self.rev_exists(rev):
             raise _failed(self._executable, result, "show", blob)
         return None
+
+    def has_path(self, rev: str, path: str) -> bool:
+        """그 rev의 트리에 path 아래 추적 파일이 있으면 True (A30). 작업 트리는 보지 않습니다.
+
+        pathspec은 `changed_files`와 같이 `-C <repo>` 디렉터리 기준으로 해석되므로 접두사를
+        붙이지 않습니다. 루트 "."는 언제나 True이므로 git을 부르지 않습니다.
+        """
+        _check_rev(rev)
+        _check_path(path)
+        if path == _ROOT:
+            return True
+        output = self._run("ls-tree", "-r", "--name-only", rev, "--", path)
+        return bool(_lines(output))
 
     def _prefix_below_root(self) -> str:
         """repo가 저장소 루트 아래일 때 git 경로에 붙는 접두사(예: "sub/"). 루트면 빈 문자열.

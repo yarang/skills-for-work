@@ -1,7 +1,8 @@
 """영향 분석 (설계서 C10).
 
 `unit_changes`는 baseline이 있는 existing 단위마다 baseline 뒤에 바뀐 파일과
-계약 일치를 모읍니다. `propagate`는 제공자의 제안값이 소비자 범위를 깨면
+계약 일치를 모읍니다. baseline 커밋의 트리에 단위 path가 없었으면 신규 단위로
+표시합니다 (A30). `propagate`는 제공자의 제안값이 소비자 범위를 깨면
 소비자를 patch로 올리는 전이를 층 순서로 계산합니다. git 호출은 주입받은
 `Git`으로만 하고 어느 함수도 저장소에 쓰지 않습니다.
 """
@@ -27,11 +28,18 @@ logger = logging.getLogger(__name__)
 _ROOT = "."
 # 요약에는 변경 파일과 계약 일치를 각각 앞 20개까지만 적습니다(C10).
 _SUMMARY_HEAD = 20
+# baseline 커밋에 단위 path가 없다는 사실의 문구. 신규 행의 level.why(A31)와
+# changed-same-version의 detail(A32)이 같은 뜻으로 씁니다.
+ABSENT_FROM_BASELINE = "baseline에 없던 단위입니다"
 
 
 @dataclass(frozen=True, slots=True)
 class UnitChange:
-    """existing 단위 하나의 baseline 이후 변경."""
+    """existing 단위 하나의 baseline 이후 변경.
+
+    `is_new`는 baseline 커밋의 트리에 단위 path 아래 파일이 하나도 없었다는 뜻입니다(A30).
+    path는 있는데 매니페스트만 없거나 못 읽은 단위는 신규가 아니고 `baseline_version=None`입니다.
+    """
 
     unit_id: str
     baseline: str | None
@@ -39,6 +47,7 @@ class UnitChange:
     changed_files: tuple[str, ...]  # 단위 기준 상대, 정렬
     contract_matched: tuple[str, ...]
     summary: str
+    is_new: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,18 +168,23 @@ def _patch(version_text: str | None, pre_1_0_breaking: Literal["minor", "major"]
 
 
 def _unit_change(unit: Unit, baseline: str, git: Git) -> UnitChange:
-    """한 단위의 변경. 파일은 단위 기준 상대 경로로 바꾸고 정렬합니다."""
+    """한 단위의 변경. 파일은 단위 기준 상대 경로로 바꾸고 정렬합니다.
+
+    baseline 커밋에 단위 path가 없었으면 신규 단위로 두어 비교할 baseline 버전을 읽지 않습니다(A30).
+    """
     files = tuple(
         sorted(_unit_relative(unit.path, file) for file in git.changed_files(baseline, unit.path))
     )
     matched = _contract_matched(unit, files)
+    is_new = not git.has_path(baseline, unit.path)
     return UnitChange(
         unit_id=unit.id,
         baseline=baseline,
-        baseline_version=_baseline_version(unit, baseline, git),
+        baseline_version=None if is_new else _baseline_version(unit, baseline, git),
         changed_files=files,
         contract_matched=matched,
         summary=_summary(files, matched),
+        is_new=is_new,
     )
 
 

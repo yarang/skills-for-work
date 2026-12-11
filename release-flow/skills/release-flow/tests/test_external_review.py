@@ -136,6 +136,11 @@ class FakeGit:
     def show(self, rev: str, file: str) -> str | None:
         return self._blobs.get((rev, file))
 
+    def has_path(self, rev: str, path: str) -> bool:
+        """A30. 이 파일의 단위는 baseline 시점부터 있었으므로 언제나 True입니다(루트 "."도 True).
+        baseline에 없던 path가 필요한 테스트는 그때 이 가짜에 추가합니다."""
+        return True
+
 
 def _git(fake: FakeGit) -> Git:
     """FakeGit이 Git Protocol을 만족하는지 mypy가 확인하도록 합니다."""

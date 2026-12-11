@@ -17,7 +17,7 @@ from typing import Literal
 
 from rf.errors import RangeSyntaxError, VersionFormatError
 from rf.graph import find_cycle
-from rf.impact import UnitChange
+from rf.impact import ABSENT_FROM_BASELINE, UnitChange
 from rf.report import CheckName, CheckResult
 from rf.scan import UnitFacts
 from rf.spec import Dependency, Spec, Unit
@@ -101,14 +101,15 @@ def changed_same_version(
     changes: Mapping[str, UnitChange], facts: Mapping[str, UnitFacts]
 ) -> list[CheckResult]:
     """변경 파일이 있는데 baseline_version과 current가 PEP 440으로 같으면 warn(표기만
-    다른 같은 버전 포함), 비교할 값이 None이면 unverified."""
-    failures = [
-        failure
+    다른 같은 버전 포함), 비교할 값이 None이면 unverified. 신규 단위는 비교할 baseline이
+    없으니 확인 못 함이 아니라 pass입니다(A32)."""
+    results = [
+        result
         for change in changes.values()
-        if (failure := _stale_version(change, facts.get(change.unit_id))) is not None
+        if (result := _version_result(change, facts.get(change.unit_id))) is not None
     ]
     passed = "변경 뒤 버전이 그대로인 단위가 없습니다"
-    return _settled("changed-same-version", failures, passed)
+    return _settled("changed-same-version", results, passed)
 
 
 # ── 판정 공용 ──
@@ -251,10 +252,17 @@ def _scope_warnings(commit_scope: str) -> list[CheckResult]:
 # ── changed_same_version ──
 
 
-def _stale_version(change: UnitChange, facts: UnitFacts | None) -> CheckResult | None:
-    """변경 파일이 있는 단위의 버전 비교. 비교할 값이 없으면 unverified, 다른 버전이면 None입니다."""
+def _version_result(change: UnitChange, facts: UnitFacts | None) -> CheckResult | None:
+    """변경 파일이 있는 단위 하나의 결과. 변경이 없거나 버전이 다르면 None입니다.
+
+    신규 단위는 pass 결과 한 건으로 남기고 detail에 그 사실을 적습니다. 다른 단위의 경고·
+    확인 못 함과 함께 남아야 하므로, 결과가 없을 때 불변식마다 내는 pass 한 건으로
+    대신하지 않습니다.
+    """
     if not change.changed_files:
         return None
+    if change.is_new:
+        return _result("changed-same-version", "pass", change.unit_id, ABSENT_FROM_BASELINE)
     if change.baseline_version is None:
         return _unverified(
             change.unit_id, "baseline 시점의 버전을 읽을 수 없어 비교하지 못했습니다"
