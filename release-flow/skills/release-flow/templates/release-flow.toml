@@ -1,0 +1,68 @@
+# release-flow 구조 명세 뼈대입니다(스키마 1). 신규 모드가 질의 결과로 채웁니다.
+# 이 파일 그대로 `validate --spec`을 통과합니다. 예시 단위 하나(저장소 루트)가 든
+# 가장 작은 명세이고, 단위를 나누면 [[units]]를 늘립니다.
+#
+# 쓰기 전에 알아야 할 규칙입니다.
+# - 모르는 키는 오류입니다. 아래에 없는 키는 쓰지 않습니다.
+# - 저장소에 쓰는 값은 저작값뿐입니다. version.current·version.baseline·version.mirrors와
+#   매니페스트에 적힌 의존(via = "declared")은 plan이 계산하므로 적지 않습니다.
+# - `schema`는 정수 1이어야 합니다.
+
+schema = 1
+
+[project]
+name = "my-project"                  # 저장소(프로젝트) 이름
+# root = "."                         # 기본값 "." 만 지원합니다
+
+# 저장소 전체 규칙입니다. 적지 않으면 아래 기본값이 든습니다.
+# [conventions]
+# version_scheme   = "semver"
+# pre_1_0_breaking = "minor"         # 0.x에서 계약이 깨지면 올리는 자리 (minor | major)
+# tag_format       = "{id}-v{version}"
+# changelog        = "CHANGELOG.md"  # 단위 path 기준 상대 경로
+# commit_scope     = "{id}"          # 한 커밋 한 단위의 스코프 이름
+
+[[units]]
+id     = "my-project"                # 논리 이름. 태그·스코프·의존 참조의 기준 (소문자·숫자·._-)
+path   = "."                         # 실제 디렉터리. "."은 저장소 루트 단위입니다
+status = "planned"                   # existing | planned (아직 매니페스트가 없으면 planned)
+# kind   = "app"                     # 선택. 표시용 라벨이며 계산에 쓰이지 않습니다
+# why    = "따로 배포·설치되어서"     # 선택. 단위를 분리한 근거 (구조안 「분리 근거」 열)
+
+  [units.version]
+  file    = "package.json"           # path 기준 상대. 버전 정본
+  # key    = "version"               # file이 매니페스트 4종 중 하나면 생략합니다(기본 키)
+  initial = "0.1.0"                  # planned 단위의 초기 버전. 생략하면 "0.1.0"입니다
+  # current  = "0.1.0"               # 선택. 있으면 스캔 결과와 대조만 합니다
+  # baseline = "my-project-v0.1.0"   # 선택. 태그 또는 커밋. 보통 태그에서 다시 계산합니다
+
+  # 선택. 공개 경로(글롭)입니다. 이 글롭과 맞는 파일이 바뀌면 수준을 모델이 추정합니다.
+  # 없으면 수준을 사람이 고릅니다.
+  # [units.contract]
+  # public = ["skills/*/SKILL.md"]
+
+  # 선택. 계획표 「검증」 열에 적힐 명령입니다.
+  # [units.check]
+  # verify = "scripts/verify.sh"
+
+  # 선택. 이 단위가 쓰는 다른 단위입니다. 제공자(공급하는 쪽)의 id를 적습니다.
+  # range는 PEP 440 범위입니다(예: ">=0.1.0 <0.2"). 묻지 않고 초기 버전에서 계산한 기본값을 씁니다.
+  # via   = "implicit"               # implicit(직접 적음·규칙) | declared(매니페스트에 선언됨)
+  # [[units.depends_on]]
+  # unit  = "shared"
+  # range = ">=0.1.0 <0.2"
+  # via   = "implicit"
+  # note  = "분리 근거나 참고"
+
+# 선택. 저장소 밖 의존입니다. 올림 대상이 아니라 소비자 범위 검사에만 씁니다.
+# ref 끝의 "-v<버전>"에서 버전을 읽습니다.
+# [[externals]]
+# id  = "llm-adapters"
+# ref = "git+https://example.com/libs.git@llm-adapters-v0.1.3"
+
+# 선택. 암묵 참조 규칙입니다. 단위 path 아래 files 글롭에 맞는 파일에서 pattern을 찾아,
+# 이름 그룹 unit이 다른 단위의 id이면 의존으로 더합니다.
+# [[implicit_rules]]
+# name    = "skill-ref"
+# files   = ["**/*.md"]
+# pattern = '(?P<unit>[a-z-]+):[a-z-]+'

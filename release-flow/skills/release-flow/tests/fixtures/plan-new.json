@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "mode": "new",
+  "spec_source": "stdin",
+  "head": null,
+  "verdict": "pass",
+  "rows": [
+    {
+      "row": 1,
+      "id": "core",
+      "path": "core",
+      "kind": "신규",
+      "depends_on_rows": [],
+      "layer": 1,
+      "from": null,
+      "to": "0.1.0",
+      "level": {
+        "value": "initial",
+        "basis": "fact",
+        "why": "planned"
+      },
+      "tag": "core-v0.1.0",
+      "changelog": "core/CHANGELOG.md",
+      "verify": null,
+      "changed_files": [],
+      "range_updates": []
+    },
+    {
+      "row": 2,
+      "id": "cli",
+      "path": "cli",
+      "kind": "신규",
+      "depends_on_rows": [
+        1
+      ],
+      "layer": 2,
+      "from": null,
+      "to": "0.1.0",
+      "level": {
+        "value": "initial",
+        "basis": "fact",
+        "why": "planned"
+      },
+      "tag": "cli-v0.1.0",
+      "changelog": "cli/CHANGELOG.md",
+      "verify": null,
+      "changed_files": [],
+      "range_updates": []
+    }
+  ],
+  "checks": [
+    {
+      "name": "provider-first",
+      "result": "pass",
+      "target": null,
+      "detail": "순환이 없습니다"
+    },
+    {
+      "name": "consumer-range",
+      "result": "pass",
+      "target": "cli→core",
+      "detail": "범위 안"
+    },
+    {
+      "name": "single-source",
+      "result": "pass",
+      "target": null,
+      "detail": "미러 없음"
+    },
+    {
+      "name": "one-commit-one-unit",
+      "result": "pass",
+      "target": null,
+      "detail": "경로가 서로 포함하지 않고 commit_scope에 {id}가 있습니다"
+    },
+    {
+      "name": "changed-same-version",
+      "result": "pass",
+      "target": null,
+      "detail": "변경 뒤 버전이 그대로인 단위가 없습니다"
+    }
+  ],
+  "mismatches": [],
+  "unchanged": [],
+  "open_questions": [],
+  "structure": {
+    "units": [
+      {
+        "id": "core",
+        "path": "core",
+        "manifest": "pyproject.toml",
+        "initial": "0.1.0",
+        "why": "라이브러리로 따로 배포"
+      },
+      {
+        "id": "cli",
+        "path": "cli",
+        "manifest": "package.json",
+        "initial": "0.1.0",
+        "why": "CLI는 따로 설치"
+      }
+    ],
+    "dependencies": [
+      {
+        "provider": "core",
+        "consumer": "cli",
+        "range": ">=0.1.0 <0.2",
+        "via": "declared"
+      }
+    ],
+    "undecided": []
+  }
+}

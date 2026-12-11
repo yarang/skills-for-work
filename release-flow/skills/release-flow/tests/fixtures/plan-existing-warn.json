@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "mode": "existing",
+  "spec_source": "release-flow.toml",
+  "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "verdict": "warn",
+  "rows": [
+    {
+      "row": 1,
+      "id": "shared",
+      "path": "shared",
+      "kind": "변경",
+      "depends_on_rows": [],
+      "layer": 1,
+      "from": "0.2.2",
+      "to": "0.3.0",
+      "level": {
+        "value": "minor",
+        "basis": "estimate",
+        "why": "SKILL.md 공개 절차 추가"
+      },
+      "tag": "shared-v0.3.0",
+      "changelog": "shared/CHANGELOG.md",
+      "verify": null,
+      "changed_files": [
+        "skills/x/SKILL.md"
+      ],
+      "range_updates": []
+    },
+    {
+      "row": 2,
+      "id": "work-standards",
+      "path": "developer",
+      "kind": "전이",
+      "depends_on_rows": [
+        1
+      ],
+      "layer": 2,
+      "from": "0.6.0",
+      "to": "0.6.1",
+      "level": {
+        "value": "patch",
+        "basis": "fact",
+        "why": "shared 0.3.0가 범위 >=0.2.0 <0.3 밖"
+      },
+      "tag": "work-standards-v0.6.1",
+      "changelog": "developer/CHANGELOG.md",
+      "verify": "scripts/verify.sh",
+      "changed_files": [],
+      "range_updates": [
+        {
+          "provider": "shared",
+          "range": ">=0.2.0 <0.3",
+          "provider_to": "0.3.0"
+        }
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "name": "provider-first",
+      "result": "pass",
+      "target": null,
+      "detail": "순환이 없습니다"
+    },
+    {
+      "name": "consumer-range",
+      "result": "warn",
+      "target": "work-standards→shared",
+      "detail": "제안 0.3.0가 범위 밖 → 전이"
+    },
+    {
+      "name": "single-source",
+      "result": "pass",
+      "target": null,
+      "detail": "미러 없음"
+    },
+    {
+      "name": "one-commit-one-unit",
+      "result": "pass",
+      "target": null,
+      "detail": "경로가 서로 포함하지 않고 commit_scope에 {id}가 있습니다"
+    },
+    {
+      "name": "changed-same-version",
+      "result": "warn",
+      "target": "shared",
+      "detail": "코드가 바뀌었는데 버전이 그대로"
+    }
+  ],
+  "mismatches": [],
+  "unchanged": [],
+  "open_questions": [],
+  "structure": null
+}

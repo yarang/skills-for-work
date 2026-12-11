@@ -1,0 +1,12 @@
+flowchart TD
+    A[기존 저장소] -->|매니페스트 스캔| S[스캔: 추정 필드<br/>current, baseline, mirrors, declared 의존]
+    N[새 프로젝트] -->|질의: 단위 경계·의존 방향·버전 규칙| W[저작: id, path, contract,<br/>check, implicit 의존, conventions]
+    S --> M[(release-flow.toml<br/>구조 명세)]
+    W --> M
+    M --> G[의존 그래프<br/>순환 검출 · 위상 정렬]
+    G --> I[영향 분석<br/>baseline 이후 diff + 전이 소비자]
+    I --> V[불변식 검사 5개]
+    V --> P[계획표 출력<br/>디렉터리별 작업 행]
+    P --> H{사람 승인}
+    H -->|1차 범위 끝| E([종료: 읽기 전용])
+    H -.->|2차| X[실행: bump · 커밋 · 태그]

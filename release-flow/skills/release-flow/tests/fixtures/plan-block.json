@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "mode": "existing",
+  "spec_source": "inferred",
+  "head": "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d",
+  "verdict": "block",
+  "rows": [],
+  "checks": [
+    {
+      "name": "provider-first",
+      "result": "block",
+      "target": "shared, work-standards",
+      "detail": "shared → work-standards → shared"
+    },
+    {
+      "name": "consumer-range",
+      "result": "pass",
+      "target": "shared→work-standards",
+      "detail": "범위 안"
+    },
+    {
+      "name": "consumer-range",
+      "result": "pass",
+      "target": "work-standards→shared",
+      "detail": "범위 안"
+    },
+    {
+      "name": "single-source",
+      "result": "pass",
+      "target": null,
+      "detail": "미러 없음"
+    },
+    {
+      "name": "one-commit-one-unit",
+      "result": "warn",
+      "target": null,
+      "detail": "commit_scope에 {id}가 없습니다: 'chore'"
+    },
+    {
+      "name": "changed-same-version",
+      "result": "unverified",
+      "target": "shared",
+      "detail": "baseline 시점의 버전을 읽을 수 없어 비교하지 못했습니다"
+    }
+  ],
+  "mismatches": [
+    {
+      "unit": "shared",
+      "field": "version.current",
+      "authored": "0.0.9",
+      "scanned": "0.2.2"
+    }
+  ],
+  "unchanged": [
+    {
+      "id": "docs",
+      "reason": "baseline 이후 변경 없음"
+    }
+  ],
+  "open_questions": [
+    {
+      "code": "no-spec",
+      "unit": null,
+      "message": "release-flow.toml이 없어 스캔 추정으로 계획했습니다"
+    },
+    {
+      "code": "no-baseline",
+      "unit": "nob",
+      "message": "nob에 baseline이 없어 변경을 비교할 수 없습니다"
+    }
+  ],
+  "structure": null
+}
