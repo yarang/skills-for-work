@@ -1,7 +1,7 @@
 # 설치하지 않는 개발·테스트 전용 프로젝트. build-system 없음.
 [project]
 name = "release-flow-dev"
-version = "0.1.0"
+version = "0.2.0"
 requires-python = ">=3.11"
 dependencies = [
     "packaging>=26.4,<27",
