@@ -4,6 +4,8 @@
 
 > 실사용 시험 반영(개정, 2026-12-11): 같은 설계서 「실사용 시험 반영 설계」의 A28·A29를 §3 `mirrors` 주석, §4 소유권 표(중첩 미러는 저작 소유), §5 중첩 매니페스트 문단에 반영했습니다.
 
+> baseline 추정 반영(개정, 2026-12-12): 같은 설계서 「baseline 추정 설계」·「행 11 ⑤ 보고서…」·「행 11 리뷰 반영」의 A39~A45·A48·A50·A52~A55를 §3 `baseline` 주석, §4 baseline 결정 순서와 추정 규칙, §7 결정 기록에 반영했습니다. 스키마 버전은 1 그대로입니다.
+
 새 독립 플러그인 `release-flow`의 중심 계약입니다. 두 모드(기존·신규)가 모두 이 명세를 거쳐 같은 계획표를 만듭니다. 흐름은 `2026-12-09-release-flow-modes.mmd`를 봅니다.
 
 ## 1. 범위
@@ -49,7 +51,7 @@ why    = "플러그인마다 배포·설치가 따로라서"     # 선택. 분�
   key      = "version"
   initial  = "0.1.0"                       # planned 전용
   current  = "0.6.0"                       # 선택. 있으면 스캔 결과와 대조만 한다
-  baseline = "work-standards-v0.6.0"       # 선택. 태그 또는 커밋
+  baseline = "work-standards-v0.6.0"       # 선택. 태그 또는 커밋. 없으면 현재 버전 태그 → 추정 순으로 계산(추정은 파일에 쓰지 않음)
   mirrors  = []                            # 선택. 같은 버전이 적힌 다른 위치 [{file,key}]
                                            #   같은 path의 미러는 스캔이 다시 계산한다.
                                            #   path에 "/"가 든 중첩 미러(예: "sub/pyproject.toml")는 저작값이다
@@ -106,11 +108,22 @@ pattern = '(?P<unit>[a-z-]+):[a-z-]+'      # 캡처 그룹 unit이 단위 id와 
 
 | 소유 | 필드 | 재스캔 때 |
 |---|---|---|
-| 스캔(추정) | `version.current`, `version.baseline`, 같은 path의 `version.mirrors`, 매니페스트에 선언된 `depends_on`(`via = "declared"`) | 항상 다시 계산해 덮어씀 |
+| 스캔(추정) | `version.current`, `version.baseline`, 같은 path의 `version.mirrors`, 매니페스트에 선언된 `depends_on`(`via = "declared"`) | 항상 다시 계산해 덮어씀(`version.baseline`은 아래 결정 순서를 따름) |
 | 저작(사람) | `id`, `path`, `kind`, `why`, `version.file/key`, path에 `/`가 든 `version.mirrors`(중첩 미러), `contract`, `check`, `via = "implicit"`인 `depends_on`, `implicit_rules`, `conventions` | 건드리지 않음. 중첩 미러는 값을 읽어 정본과 비교 |
 
 - 추정값과 저작값이 어긋나면(예: 명세의 의존 범위와 매니페스트의 실제 범위) 덮어쓰지 않고 **불일치로 보고**합니다.
 - `status = "planned"` 단위는 스캔할 대상이 없으므로 전부 저작값입니다. 스캔이 그 `path`에서 매니페스트를 발견하면 `existing`으로 바뀌고 추정 필드는 스캔이 채웁니다. 신규 모드에서 기존 모드로 넘어가는 경로가 이 규칙 하나로 처리됩니다.
+
+**baseline 결정 순서(A39~A41, A44, A48, A50, A52~A55).** `plan`이 기존 단위의 `version.baseline`을 정할 때는 세 단계를 순서대로 봅니다(앞 단계가 값을 내면 다음은 보지 않고, `git`을 쓸 수 없으면 저작값을 유지합니다).
+
+1. **현재 버전 태그**: `conventions.tag_format`에 단위 `id`와 현재 버전을 넣은 태그가 저장소에 있으면 그 태그입니다.
+2. **존재하는 저작 baseline**: 명세에 `version.baseline`이 적혀 있고 그 rev가 저장소에 있으면 그 값을 씁니다. **적혀 있는데 rev가 없으면** 추정하지 않고 `no-baseline`(확인 못 함, 종료 코드 3)입니다(사용자 오류를 가리지 않음).
+3. **추정**(저작 `version.baseline`이 비어 있을 때만):
+   - ③a **최근 태그**(`source`: `tag`): 이 단위의 `tag_format`에 맞는 태그 중 PEP 440 정규형(`str(Version(v)) == v`)이고 현재 버전 이하인 가장 높은 버전 태그를 고릅니다(같은 버전이 둘이면 태그 문자열 오름차순 마지막).
+   - ③b **버전을 정한 커밋**(`source`: `version-commit`): ③a가 없으면 정본 매니페스트(`version.file`)를 건드린 커밋을 새것부터 최대 100개 읽어 현재 버전과 같은 동안 이어지다 처음 달라지는 직전 커밋을 고릅니다. 이력이 100개 미만으로 끝까지 같고 얕은 저장소가 아니면 가장 오래된 커밋(단위 도입 커밋)입니다.
+   - 추정하지 않는 경우(이유가 붙은 `no-baseline`): 정본 매니페스트나 커밋 이력이 없음, 가장 새 커밋의 버전이 이미 현재와 다름(미커밋 올림), 이력 중 매니페스트를 읽지 못하거나 쓸 수 없는 형식인 커밋을 만남(파싱 실패·본문 1 MiB 초과·PEP 440 비형식·네 자리 이상), 100개 모두 현재 버전과 같음(100개를 넘어 이어짐), 얕은 저장소에서 이력 끝에 닿음.
+
+추정한 baseline은 메모리상 영향 계산과 `plan.json`의 `baseline_inferences`로만 쓰이고 `release-flow.toml`(`scan` 출력)에는 쓰지 않습니다. 추정이 있으면 `verdict`는 최소 `warn`(종료 코드 1)입니다. 사용자가 추정을 사실로 받아들이려면 `version.baseline`에 직접 적습니다(② 단계).
 
 ## 5. 매니페스트 판별 (1차 내장 4종)
 
@@ -155,6 +168,7 @@ pattern = '(?P<unit>[a-z-]+):[a-z-]+'      # 캡처 그룹 unit이 단위 id와 
 | D20 | 범위 문법은 PEP 440 SpecifierSet(공백→쉼표, `~`→`~=` 정규화). 명세의 읽지 못하는 범위는 `invalid-range`, 매니페스트 선언은 경고 (개정, 구현 후 확정) | `packaging`을 쓰면 직접 구현 없이 정확한 범위 판정. 결정 기록은 `…-skill-layout.md` §8, `^`의 구분은 설계서 A13 |
 | A19~A22 | `implicit_rules.pattern`은 `regex`로 실행하고 규칙·파일 쌍마다 2초 상한, 초과 시 `rule-timeout` (개정, 설계서 「구현 후 확정·개정」) | 저장소 파일에 임의 패턴을 돌리므로 ReDoS를 막아야 함 |
 | A28·A29 | 버전이 같은 중첩 매니페스트는 상위 단위의 미러로 접고, path에 `/`가 든 중첩 미러는 저작 소유 (개정, 설계서 「실사용 시험 반영 설계」) | 플러그인과 그 안의 패키지가 같은 버전이면 둘로 잡혀 `one-commit-one-unit` 경고가 남. 같은 path 미러는 예전처럼 스캔 소유 |
+| A39~A55 | 현재 버전 태그·저작 baseline이 모두 없으면 최근 태그 → 버전을 정한 커밋 순으로 baseline을 추정하되 명세에 쓰지 않고 `plan.json`의 `baseline_inferences`와 최소 `warn` 판정으로 드러냄 (개정, 설계서 「baseline 추정 설계」 등) | 태그·명세 없는 저장소에서도 첫 실행에 계획표가 나오게 하되, 추정이 사실처럼 굳지 않게 근거 확인 뒤 사용자가 직접 저작하게 함 |
 
 ## 8. 남은 일 (스키마 밖)
 

@@ -4,6 +4,8 @@
 
 > 실사용 시험 반영(개정, 2026-12-11): §1 파일 트리에 `rf/_nested.py`(중첩 매니페스트 → 미러)를 더하고 `scan.py`·`gitq.py`·`impact.py`·`checks.py`의 주석을 설계서 「실사용 시험 반영 설계」(A28~A32)에 맞춰 갱신했습니다.
 
+> baseline 추정 반영(개정, 2026-12-12): §1 파일 트리에 `rf/baseline.py`(baseline 추정)를 더하고 `gitq.py`·`scan.py`·`planmodel.py`·`plan.py`·`render.py`의 주석을 설계서 「baseline 추정 설계」 등(A39~A55)에 맞춰 갱신했습니다.
+
 플러그인 디렉터리 구조, 스크립트 분할, 모델 개입 지점, 외부 의존 방침, 구현 작업 행을 정합니다. 앞선 문서: 스키마(`2026-12-09-release-flow-schema.md`), 계획표 형식(`…-plan-format.md`), 신규 모드(`…-new-mode.md`).
 
 ## 1. 디렉터리 구조
@@ -28,14 +30,15 @@ release-flow/
     │       ├── spec.py               # 명세 읽기·검증
     │       ├── manifests.py          # 매니페스트 4종 판별 표
     │       ├── _nested.py            # 중첩 매니페스트 → 상위 단위의 미러 (A28). 모인 후보를 나누기만 하고 저장소를 읽지 않음
-    │       ├── scan.py               # 기존 저장소 → 추정 필드·추정 명세, 소유권 병합(중첩 미러는 유지, A29), implicit_rules 실행
+    │       ├── baseline.py           # baseline 추정(최근 태그·버전을 정한 커밋)과 baseline 시점 버전 읽기 (A39~A41, A48, A52~A53, A55)
+    │       ├── scan.py               # 기존 저장소 → 추정 필드·추정 명세, 소유권 병합(중첩 미러는 유지, A29), baseline 추정 호출(A39·A50), implicit_rules 실행
     │       ├── graph.py              # 의존 그래프, 순환 검출, 위상 층
-    │       ├── gitq.py               # git 호출을 모은 유일한 곳. has_path(baseline 트리에 단위 path가 있는지, A30)
-    │       ├── impact.py             # baseline diff, 전이 소비자, 신규 단위 판정(A30)
+    │       ├── gitq.py               # git 호출을 모은 유일한 곳. has_path(A30), file_commits·is_shallow(A42·A47·A54)
+    │       ├── impact.py             # baseline diff, 전이 소비자, 신규 단위 판정(A30), no-baseline 이유(A45)
     │       ├── checks.py             # 불변식 5개(신규 단위는 changed-same-version 통과, A32)
-    │       ├── planmodel.py          # levels.json·plan.json 모델과 dump_plan·load_plan
-    │       ├── plan.py               # 계산해 plan.json으로 조립(planmodel 이름을 다시 내보냄)
-    │       └── render.py             # plan.json → 마크다운(planmodel만 import)
+    │       ├── planmodel.py          # levels.json·plan.json 모델(BaselineInference 포함, A43)과 dump_plan·load_plan
+    │       ├── plan.py               # 계산해 plan.json으로 조립(baseline_inferences·최소 warn 판정, A43; planmodel 이름을 다시 내보냄)
+    │       └── render.py             # plan.json → 마크다운(「추정한 baseline」 표, A43·A49; planmodel만 import)
     └── tests/                        # 임시 git 저장소 픽스처(gitrepo.py) + 단위별 테스트·fixtures/
 ```
 

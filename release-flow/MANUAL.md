@@ -227,7 +227,8 @@ uv run --script release-flow/skills/release-flow/scripts/release_flow.py plan --
   "mismatches": [],
   "unchanged": [],
   "open_questions": [],
-  "structure": null
+  "structure": null,
+  "baseline_inferences": []
 }
 ```
 
@@ -244,6 +245,7 @@ uv run --script release-flow/skills/release-flow/scripts/release_flow.py plan --
 | `unchanged` | 행이 되지 않은 단위와 이유 |
 | `open_questions` | 사람이 결정해야 하거나 확인하지 못한 항목. 항목은 `code`, `unit`, `message`입니다 |
 | `structure` | 신규 모드(`mode`가 `new`)일 때만 있는 구조안 |
+| `baseline_inferences` | 추정한 baseline 목록(기본값 `[]`, 스키마 1 유지). 항목은 `unit`, `baseline`(태그 또는 전체 sha), `source`(`tag` 또는 `version-commit`), `evidence`입니다. 하나라도 있으면 `verdict`는 최소 `warn`(종료 코드 1)입니다 |
 
 - 행 종류: `변경`은 baseline 뒤에 단위 경로에 바뀐 파일이 있는 것이고, `전이`는 제공자가 올라서 소비자의 의존 범위가 깨진 것이고, `신규`는 `status = "planned"`인 단위이거나 baseline 커밋에 단위 경로 아래 파일이 하나도 없던 기존 단위입니다.
 - baseline에 없던 단위의 신규 행은 올리지 않습니다. 현재 버전과 제안 버전이 같고 수준은 `initial [사실]`이며 근거 칸은 `baseline에 없던 단위입니다`입니다. 수준을 정할 일이 없어 `level-needs-*` 질문을 내지 않고, 그 단위가 제공자여도 소비자를 올리는 전이의 시작점이 되지 않습니다. 「변경 후 버전 그대로」 검사는 그 단위를 통과로 처리합니다. 신규 단위를 제공자로 쓰는 소비자의 「소비자 범위」 판정에는 신규 단위의 현재 버전을 제안 버전으로 씁니다. 신규 단위의 현재 버전을 읽지 못했으면(그 단위에 `manifest-unreadable` 질문) 그 제공자를 쓰는 소비자의 「소비자 범위」 항목은 통과 대신 경고가 됩니다.
@@ -264,7 +266,7 @@ uv run --script release-flow/skills/release-flow/scripts/release_flow.py plan --
 | `no-spec` | 경고 | `release-flow.toml`이 없어 스캔 추정으로 계획함 |
 | `version-key-missing` | 경고 | 발견한 매니페스트에 버전 키가 없어 단위로 보지 않음 |
 | `external-version-unknown` | 경고 | `externals.ref`에서 버전을 못 뽑음 |
-| `no-baseline` | 확인 못 함 | baseline이 없거나 가리키는 rev가 저장소에 없음 |
+| `no-baseline` | 확인 못 함 | 저작 `version.baseline`의 rev가 저장소에 없거나, 태그·정본 매니페스트 이력으로 baseline을 추정하지 못함(추정 실패 시 메시지에 이유 포함) |
 | `manifest-unreadable` | 확인 못 함 | 단위의 버전 파일이 없거나, 파싱에 실패했거나, 키가 없거나, 버전을 쓸 수 없음. 파싱에 실패한 보조 매니페스트, 읽지 못한 중첩 미러, 저장소 밖을 가리키는 심볼릭 링크도 포함 |
 | `git-unavailable` | 확인 못 함 | git을 사용할 수 없어 영향 분석을 하지 않음 |
 | `new-mode` | 확인 못 함 | 명세도 매니페스트도 없음 |
@@ -321,6 +323,8 @@ uv run --script release-flow/skills/release-flow/scripts/release_flow.py render 
 ## 열린 질문
 없음
 ```
+
+`baseline_inferences`가 비어 있지 않으면 「불일치 (추정값 ≠ 저작값)」 아래(「변경 없음」 위)에 `## 추정한 baseline` 표(열: `단위 | baseline | 근거`)가 나옵니다. 비어 있으면 절 전체를 생략합니다. `- 판정:` 줄의 경고 수에는 `baseline_inferences` 건수도 더해집니다(추정만 있어도 `경고 N`).
 
 `plan.json`이 형식에 맞지 않으면 종료 코드 2입니다.
 
@@ -434,11 +438,20 @@ npm의 `^0.2.0`, `workspace:*`, Cargo의 `"0.2"`는 PEP 440 범위가 아니어�
 
 | 주인 | 필드 | 다시 계산할 때 |
 |---|---|---|
-| 스캔(추정) | `version.current`, `version.baseline`, 같은 경로의 `version.mirrors`, 매니페스트에 선언된 `depends_on`(`via = "declared"`) | 값을 덮어씁니다 |
+| 스캔(추정) | `version.current`, `version.baseline`, 같은 경로의 `version.mirrors`, 매니페스트에 선언된 `depends_on`(`via = "declared"`) | 값을 덮어씁니다(`version.baseline`은 아래 순서를 따름) |
 | 저작(사람) | `id`, `path`, `kind`, `why`, `version.file`, `version.key`, 경로에 `/`가 든 `version.mirrors`(중첩 미러), `contract`, `check`, `via = "implicit"`인 `depends_on`, `implicit_rules`, `conventions` | 건드리지 않습니다. 중첩 미러는 값을 읽어 정본과 비교합니다 |
 
 - 추정값과 저작값이 어긋나면 덮어쓰지 않고 계획의 「불일치」에 실습니다. 대상은 `version.current`, `version.baseline`, `depends_on.range`입니다.
-- `baseline`은 현재 버전으로 만든 태그(`{id}-v{version}`)가 있으면 그 태그입니다. 태그가 없으면 존재하는 커밋인 저작값을 유지하고, 그것도 없으면 비어 있습니다(확인 못 함, 종료 코드 3).
+- `baseline`은 세 단계 순서로 정합니다(앞 단계가 값을 내면 다음은 보지 않고, `git`을 쓸 수 없으면 저작값을 유지합니다).
+  1. **현재 버전 태그**: `conventions.tag_format`에 단위 `id`와 현재 버전을 넣은 태그(기본 `{id}-v{version}`)가 저장소에 있으면 그 태그입니다.
+  2. **존재하는 저작 baseline**: 명세의 `version.baseline`이 적혀 있고 그 rev가 저장소에 있으면 그 값을 씁니다.
+  3. **추정**(저작 `version.baseline`이 비어 있을 때만):
+     - **최근 태그**(`source`: `tag`): 이 단위의 `tag_format`에 맞는 태그 중 PEP 440 정규형(`str(Version(v)) == v`)이고 현재 버전 이하인 가장 높은 버전 태그를 고릅니다(같은 버전이 둘이면 태그 문자열 오름차순 마지막).
+     - **버전을 정한 커밋**(`source`: `version-commit`): 맞는 태그가 없으면 정본 매니페스트(`version.file`)를 건드린 커밋을 새것부터 최대 100개 읽어, 현재 버전과 같은 동안 이어지다 처음 달라지는 직전 커밋을 고릅니다. 이력이 100개 미만으로 끝까지 같고 얕은 저장소가 아니면 가장 오래된 커밋(단위 도입 커밋)입니다.
+- **추정 baseline은 사실이 아닙니다.** 명세(`release-flow.toml`, `scan` 출력)에는 쓰지 않고, `plan.json`의 `baseline_inferences`(`unit`, `baseline`, `source`, `evidence`)와 `render`의 「추정한 baseline」 표로만 드러냅니다. 추정이 하나라도 있으면 `verdict`는 최소 `warn`(종료 코드 1)이며 `pass`(0)가 되지 않습니다(추정 때문에 `unverified`나 `block`이 되지는 않습니다). 사용자가 근거를 확인해 추정을 받아들이려면 `release-flow.toml`의 `version.baseline`에 직접 적습니다(2단계 저작값으로 처리되어 다음 실행부터 추정 표시가 사라집니다).
+- **추정하지 않는 경우**에는 `no-baseline` 질문(확인 못 함, 종료 코드 3)을 남깁니다.
+  - 저작 `version.baseline`이 적혀 있는데 가리키는 rev가 저장소에 없음(사용자 오류를 가리지 않으려고 추정하지 않으며 기본 `no-baseline` 메시지만 냄).
+  - 정본 매니페스트나 커밋 이력이 없음, 가장 새 커밋의 버전이 이미 현재 버전과 다름(미커밋 올림), 이력 중 매니페스트를 읽지 못하거나 쓸 수 없는 형식인 커밋을 만남(파싱 실패·본문 1 MiB 초과·PEP 440 비형식·네 자리 이상), 이력이 100개 이상 모두 현재 버전과 같음(100개를 넘어 이어짐), 얕은 저장소에서 이력 끝에 닿음. 이때 `no-baseline` 메시지에는 `(태그가 없고 버전을 정한 커밋도 찾지 못했습니다: <이유>)`가 붙습니다.
 - `status = "planned"`인 단위의 경로에서 매니페스트를 발견하면 `existing`으로 바꾸고 추정 필드를 채웁니다.
 
 ## levels.json
@@ -474,6 +487,7 @@ npm의 `^0.2.0`, `workspace:*`, Cargo의 `"0.2"`는 PEP 440 범위가 아니어�
 - **작업 분해**: `행 | 디렉터리 | 할 일 | 의존 행 | 병렬 가능`. 같은 층에 다른 행이 있으면 병렬 가능이 `예`입니다. 행 번호는 층, id 순서로 매깁니다. 신규 행의 할 일은 둘입니다. `planned` 단위는 `신규(생성은 2차)·초기 버전 <초기 버전>`이고, baseline에 없던 단위는 `baseline에 없던 단위·올리지 않음(현재 <현재 버전>)`입니다(현재 버전을 읽지 못했으면 `<현재 버전>` 자리는 `—`입니다).
 - **버전**: `행 | 단위 | 종류 | 현재 → 제안 | 수준 | 근거 | 태그 / CHANGELOG`. 수준은 `<수준 또는 미정> [사실|추정|사용자]`입니다. `planned` 단위의 신규 행은 `→ 0.1.0`처럼 제안만 있습니다. baseline에 없던 단위의 신규 행은 올리지 않으므로 `0.1.0 → 0.1.0`처럼 둘이 같고 수준은 `initial [사실]`입니다.
 - **정합성 검사**: 불변식 5개(제공자 먼저, 소비자 범위, 버전 정본 한 곳, 한 커밋 한 단위, 변경 후 버전 그대로)의 결과가 `통과`, `경고`, `차단`, `확인 못 함`으로 나옵니다.
+- **추정한 baseline**: `단위 | baseline | 근거`. baseline을 추정한 단위가 있을 때만 「불일치」 아래에 나옵니다(없으면 절 전체를 생략합니다). 추정은 사실이 아니므로 근거를 확인하고, 받아들이려면 `release-flow.toml`의 `version.baseline`에 직접 적습니다.
 - **불일치, 변경 없음, 열린 질문**: 비어 있으면 `없음`입니다. 내용이 있으면 그대로 사용자에게 보여 주고 요약으로 대체하지 않습니다.
 - **구조안**: 신규 계획(`mode`가 `new`)일 때만 계획표 위에 붙습니다. 단위 표, 의존 방향 표, 미정 항목으로 이루어집니다.
 

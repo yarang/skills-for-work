@@ -14,7 +14,7 @@ schema = 1
 name = "my-project"                  # 저장소(프로젝트) 이름
 # root = "."                         # 기본값 "." 만 지원합니다
 
-# 저장소 전체 규칙입니다. 적지 않으면 아래 기본값이 든습니다.
+# 저장소 전체 규칙입니다. 적지 않으면 아래 기본값이 듭니다.
 # [conventions]
 # version_scheme   = "semver"
 # pre_1_0_breaking = "minor"         # 0.x에서 계약이 깨지면 올리는 자리 (minor | major)
