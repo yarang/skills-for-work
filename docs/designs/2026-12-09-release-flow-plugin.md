@@ -1041,7 +1041,7 @@ tester가 행 1에서 모호하다고 보고한 항목을 메인 대화가 확�
 - [ ] A44: 추정이 있는 저장소에서 `to_toml` 출력에 추정한 baseline 값이 없음. 같은 저장소를 두 번 돌려 `plan.json`이 바이트 단위로 같음(결정성)
 - [ ] A45: `no-baseline` 메시지에 이유가 듦
 - [ ] A46: 템플릿 17행에 「듭니다」
-- [ ] 실제 시험: 이 저장소(`release-flow.toml`·태그 없음)에서 `plan --repo .`가 **6개 단위 모두** baseline을 추정하고(`baseline_inferences` 6건) 계획표가 비어 있지 않음. 종료 코드는 기존 규칙(C11·C13)을 따르며 **baseline 추정 때문에 3이 되지 않음**(수준 질문·`changed-same-version` 같은 다른 사유로는 3이나 1이 날 수 있음: 수준이 정해지지 않은 단위의 `level-needs-*` 질문은 종료 3입니다)
+- [ ] 실제 시험: 이 저장소(`release-flow.toml`·태그 없음)에서 `plan --repo .`가 **6개 단위 모두** baseline을 추정하고(`baseline_inferences` 6건) 계획표가 비어 있지 않음. 종료 코드는 기존 규칙(C11·C13)을 따르며 **baseline 추정 때문에 3이 되지 않고 추정이 있으면 최소 1**입니다(구현 후 실측: 이 저장소에서 수준 미정 질문 5건이 있어도 종료 1입니다. 수준 질문(`level-needs-*`)은 종료 3을 만들지 않습니다. 종료 3은 확인 못 함 check나 `no-baseline` 같은 unverified 질문에서 납니다)
 
 ### 작업 분해
 
