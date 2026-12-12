@@ -1,0 +1,78 @@
+# release-flow 구조 명세 — skills_for_work 저장소.
+# baseline은 각 단위의 현재 버전을 정한 커밋입니다(태그가 없어 `plan`의 추정값을 확정해 적음).
+# 새 릴리스를 낸 뒤에는 그 단위의 baseline을 새 태그나 커밋으로 옮깁니다.
+schema = 1
+
+[project]
+name = "skills_for_work"
+root = "."
+
+[conventions]
+version_scheme = "semver"
+pre_1_0_breaking = "minor"
+tag_format = "{id}-v{version}"
+changelog = "CHANGELOG.md"
+commit_scope = "{id}"
+
+[[units]]
+id = "book-writer"
+path = "book-writer"
+status = "existing"
+
+[units.version]
+baseline = "77b116370a4980c2939ada95602faee03169b8a1"
+file = ".claude-plugin/plugin.json"
+key = "version"
+
+[[units]]
+id = "work-standards"
+path = "developer"
+status = "existing"
+
+[units.version]
+baseline = "e5eaaa0da407dea2098c8527a490068ae1f16ea2"
+file = ".claude-plugin/plugin.json"
+key = "version"
+
+[[units]]
+id = "docu-writer"
+path = "docu-writer"
+status = "existing"
+
+[units.version]
+baseline = "918730631eac9fcbb3b9c5f27266d24dd9ec6d89"
+file = ".claude-plugin/plugin.json"
+key = "version"
+
+[[units]]
+id = "file-locator"
+path = "file-locator"
+status = "existing"
+
+[units.version]
+baseline = "8a3bf8218d9233adb812b1e1d4dce407a4219402"
+file = ".claude-plugin/plugin.json"
+key = "version"
+
+[[units]]
+id = "release-flow"
+path = "release-flow"
+status = "existing"
+
+[units.version]
+baseline = "9bf02bd598cef99f6e3ead51331a3aa1fa00b6fa"
+file = ".claude-plugin/plugin.json"
+key = "version"
+mirrors = [
+    { file = "skills/release-flow/pyproject.toml", key = "project.version" },
+]
+
+[[units]]
+id = "shared"
+path = "shared"
+status = "existing"
+
+[units.version]
+baseline = "f20de786194c6427691d5b58667e87f48bb44f17"
+file = ".claude-plugin/plugin.json"
+key = "version"
