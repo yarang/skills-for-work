@@ -1076,3 +1076,15 @@ CRITICAL·HIGH 지적은 없었고, 채택한 4건입니다.
 | A55 | 태그 후보 버전 (MEDIUM) | 태그에서 뽑은 후보는 `packaging.Version`이 받아들이고 **정규형일 때만**(`str(Version(c)) == c`) 후보입니다. `v1.0.0`·`1.0-1`·`1.0_dev1` 같은 비정규 표기는 무시합니다(현재 버전의 형식 검사와 같은 기준) |
 
 보류(코드 변경 없음): 태그·`evidence`의 마크다운 서식 문자 이스케이프(기존 셀과 같은 수준), `file_commits` 경로의 git 경로 명세 문법(저작 명세에서 오는 신뢰 입력), `assert`의 `-O` 제거(논리상 항상 참), `_finish`·`_verdict`의 기본값 인자, 현재 버전을 못 읽을 때 이유 문구, 오래된 git(2.15 미만)의 `--is-shallow-repository`, 단위 경로 이동의 `--follow`. `plan.py`(796줄)·`scan.py`(764줄)는 800줄 상한에 가까우니 다음에 건드릴 때 먼저 나눕니다.
+
+## 행 13 plan.py·scan.py 분리 (2026-12-12, 동작 변경 없음)
+
+`plan.py`(796줄)와 `scan.py`(764줄)가 800줄 상한에 가까워 모듈로 나눴습니다. 계약(C1~C14)과 공개 이름은 바뀌지 않습니다. 분리 전후 `scan`·`plan`·`render`·`validate` 출력이 바이트 단위로 같고, 단위 1032건·통합 94건이 통과합니다.
+
+| 번호 | 항목 | 내용 |
+|---|---|---|
+| A56 | 모듈 배치(scan) | `scanmodel.py`(`MirrorValue`·`UnitFacts`·`ScanResult`·`UnitScan` — 모델만 필요한 쪽이 계산 코드를 import하지 않게, `planmodel.py`와 같은 방식), `repofs.py`(저장소 읽기: 걷기·`read_text`·경로 도우미와 매니페스트 읽기 공유 도우미), `discover.py`(`infer_spec`의 후보 찾기·id 정하기), `mirrors.py`(미러 읽기). `rf.scan`은 공개 이름을 그대로 다시 내보내고 `infer_spec`은 `discover`에 위임합니다 |
+| A57 | 모듈 배치(plan) | `decide.py`(변경 판정과 수준 결정, 공유 상수·`make_question`), `rows.py`(초안과 계획표 행). `rf.plan`은 `__all__`과 재수출을 그대로 둡니다. 모듈을 건너는 이름만 밑줄을 떼고, 호출하는 쪽 지역 변수와 겹치지 않게 동사를 붙였습니다(`collect_changes`·`decide_changes`·`build_drafts`·`build_rows`·`current_versions` 등) |
+| A58 | 지켜야 할 것 | 파일을 읽는 길은 `repofs.read_text` 하나(저장소 밖 링크를 읽지 않음), git 호출은 `gitq.py`에만. `RULE_TIMEOUT_SECONDS`와 그것을 읽는 함수는 `rf/scan.py`에 남습니다(시험이 호출 때 덮어씀). import는 단방향(scan: scanmodel·repofs ← discover·mirrors ← scan, plan: decide ← rows ← plan). 이 넷과 파일 상한(모든 `rf/*.py` 800줄, `plan.py`·`scan.py` 500줄)을 `tests/test_module_layout.py`가 고정합니다 |
+
+결과 줄 수: `plan.py` 434, `scan.py` 400, 새 모듈은 각각 220줄 이하. 보류: `decide.py`에 공유 상수가 함께 들어 있는 점은 상수가 늘면 작은 모듈로 뺍니다. 앞 절의 「`plan.py`·`scan.py`를 먼저 나눕니다」는 이 행으로 해소했습니다.
