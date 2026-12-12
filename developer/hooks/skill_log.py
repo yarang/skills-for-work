@@ -19,7 +19,6 @@ Skill 이벤트를 만들지 않으므로 이 기록에 없습니다. 기록을 
 import datetime
 import json
 import os
-import sys
 
 import _common
 
@@ -45,7 +44,9 @@ def build_record(data):
     if not isinstance(tool_response, dict):
         tool_response = {}
     return {
-        "ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "ts": datetime.datetime.now(datetime.timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        ),
         "session_id": data.get("session_id"),
         "agent_id": data.get("agent_id"),
         "agent_type": data.get("agent_type"),

@@ -81,7 +81,7 @@ def is_plugin_agent(data):
 
 def agent_role(data):
     """agent_type에서 플러그인 접두사를 뗀 역할 이름(developer 등)을 돌려줍니다."""
-    return data["agent_type"][len(PLUGIN_PREFIX):]
+    return data["agent_type"][len(PLUGIN_PREFIX) :]
 
 
 def target_path(data):
@@ -245,7 +245,9 @@ def run_git(args, cwd):
             timeout=GIT_TIMEOUT_S,
         )
     except subprocess.TimeoutExpired:
-        raise HookError("git이 %d초 안에 끝나지 않았습니다: %s" % (GIT_TIMEOUT_S, " ".join(args)))
+        raise HookError(
+            "git이 %d초 안에 끝나지 않았습니다: %s" % (GIT_TIMEOUT_S, " ".join(args))
+        )
     except OSError as exc:
         raise HookError("git을 실행하지 못했습니다: %s" % exc)
 
@@ -270,12 +272,19 @@ def repo_info(directory):
         # HookError(fail-open exit 1)로 올립니다.)
         message = first_line(out.stderr)
         folded = message.casefold()
-        if "not a git repository" in folded and "(or any of the parent directories)" in folded:
+        if (
+            "not a git repository" in folded
+            and "(or any of the parent directories)" in folded
+        ):
             return None
         raise HookError("git rev-parse 실패: %s" % message)
     if out.returncode != 0:
         raise HookError("git rev-parse 실패: %s" % first_line(out.stderr))
-    lines = [line for line in out.stdout.decode("utf-8", "replace").splitlines() if line.strip()]
+    lines = [
+        line
+        for line in out.stdout.decode("utf-8", "replace").splitlines()
+        if line.strip()
+    ]
     if len(lines) < 2:
         raise HookError("git rev-parse 출력이 예상과 다릅니다")
     return {
@@ -304,7 +313,9 @@ def build_context(data, raw_path, target=None):
         session_toplevel = session["toplevel"]
         session_common = session["common"]
         in_git = True
-    same, target_toplevel, rel = _resolve_target(target, in_git, session_common, session_toplevel)
+    same, target_toplevel, rel = _resolve_target(
+        target, in_git, session_common, session_toplevel
+    )
     return {
         "cwd": cwd,
         "target": target,
@@ -322,7 +333,11 @@ def _resolve_target(target, in_git, session_common, session_toplevel):
     """대상이 세션과 같은 저장소인지와 대상 toplevel 기준 상대 경로를 돌려줍니다."""
     if not in_git:
         same = _under(target, session_toplevel)
-        return same, (session_toplevel if same else None), (_rel(target, session_toplevel) if same else None)
+        return (
+            same,
+            (session_toplevel if same else None),
+            (_rel(target, session_toplevel) if same else None),
+        )
     target_repo = repo_info(nearest_dir(target))
     if target_repo is None:
         return False, None, None

@@ -47,8 +47,18 @@ DOC_FILE_EXTS = ("", ".md", ".markdown", ".rst", ".txt", ".adoc")
 # H7에서 docs/ 아래에 허용하는 문서·그림 확장자입니다(대소문자 무시).
 # 코드·빌드·설정 파일(conf.py, build.sh, Makefile)은 여기에 없으므로 거부됩니다.
 DOCS_DIR_EXTS = (
-    ".md", ".markdown", ".rst", ".txt", ".adoc",
-    ".mmd", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp",
+    ".md",
+    ".markdown",
+    ".rst",
+    ".txt",
+    ".adoc",
+    ".mmd",
+    ".svg",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
 )
 
 # documenter가 H3(.work-standards/)의 예외로 쓸 수 있는 초안 디렉터리입니다.
@@ -121,7 +131,8 @@ def h3_git_target(target):
         if part.casefold() == ".git":
             return (
                 "H3(공통 불변식): %s 은(는) git 내부 파일입니다. .git/ 는 저장소 메타데이터라 고치지 않습니다. "
-                "쓰기를 멈추고 필요한 이유를 보고서의 「계약 문제」에 적으세요." % target
+                "쓰기를 멈추고 필요한 이유를 보고서의 「계약 문제」에 적으세요."
+                % target
             )
     return None
 
@@ -193,7 +204,8 @@ def h7_violation(ctx):
         return (
             "H7(documenter 쓰기 범위): %s 은(는) 문서·그림 확장자(md, markdown, rst, txt, adoc, "
             "mmd, svg, png, jpg, jpeg, gif, webp)가 아닙니다. docs/ 아래에는 문서·그림 파일만 씁니다. "
-            "코드·빌드·설정을 바꿔야 하는 내용이면 보고서의 「물어볼 것」에 적고 직접 바꾸지 마세요." % rel
+            "코드·빌드·설정을 바꿔야 하는 내용이면 보고서의 「물어볼 것」에 적고 직접 바꾸지 마세요."
+            % rel
         )
     if stem in DOC_NAME_STEMS and ext in DOC_FILE_EXTS:
         if stem == "readme" or len(parts) == 1:
@@ -201,7 +213,8 @@ def h7_violation(ctx):
         return (
             "H7(documenter 쓰기 범위): %s 은(는) 하위 디렉터리의 %s 입니다. CHANGELOG·MANUAL은 "
             "저장소 루트에만 쓰고(README는 어느 디렉터리든), 하위 디렉터리 안내는 README에 둡니다. "
-            "이 파일을 꼭 바꿔야 한다면 보고서의 「물어볼 것」에 적으세요." % (rel, stem.upper())
+            "이 파일을 꼭 바꿔야 한다면 보고서의 「물어볼 것」에 적으세요."
+            % (rel, stem.upper())
         )
     if is_kb_outbox(rel):
         return None
@@ -210,7 +223,8 @@ def h7_violation(ctx):
         "README·CHANGELOG·MANUAL과 정확히 같은 문서 확장자(md, markdown, rst, txt, adoc) 파일"
         "(README는 어느 디렉터리든, CHANGELOG·MANUAL은 저장소 루트), docs/ 아래의 문서·그림 파일, "
         ".work-standards/kb-outbox/ 아래에만 씁니다. "
-        "코드·테스트·설정을 바꿔야 하는 내용이면 보고서의 「물어볼 것」에 적고 직접 바꾸지 마세요." % rel
+        "코드·테스트·설정을 바꿔야 하는 내용이면 보고서의 「물어볼 것」에 적고 직접 바꾸지 마세요."
+        % rel
     )
 
 
@@ -227,7 +241,9 @@ def h1_violation(ctx):
     path = protected_file(candidates)
     if path is None:
         return None
-    protect_all, entries = protected_entries(path, ctx["session_toplevel"], ctx["target_toplevel"])
+    protect_all, entries = protected_entries(
+        path, ctx["session_toplevel"], ctx["target_toplevel"]
+    )
     entry = match_protected(ctx["rel"], entries)
     if protect_all or entry is not None:
         return (
@@ -264,7 +280,9 @@ def protected_entries(path, session_toplevel, target_toplevel):
     with open(path, "r", encoding="utf-8", errors="replace") as handle:
         for line in handle:
             entry = _normalize_entry(line.strip(), session_toplevel)
-            if entry in ("", "."):
+            if not entry:
+                continue  # 빈 줄·# 주석은 보호 항목이 아닙니다.
+            if entry == ".":
                 protect_all = True
                 continue
             entries.append(entry)
@@ -287,7 +305,7 @@ def _normalize_entry(line, root):
     if canonical == root_canonical:
         return "."
     if canonical.startswith(root_canonical + os.sep):
-        line = canonical[len(root_canonical) + 1:]
+        line = canonical[len(root_canonical) + 1 :]
     while line.startswith("./"):
         line = line[2:]
     while line.endswith("/"):
@@ -374,7 +392,9 @@ def is_tracked(toplevel, rel):
     구현 파일과 구별해야 합니다. pathspec을 :(literal)로 넘겨 rel 안의
     [ ] * ? 문자가 glob으로 풀려 다른 추적 파일에 걸리지 않게 합니다.)
     """
-    out = _common.run_git(["ls-files", "--error-unmatch", "--", ":(literal)" + rel], toplevel)
+    out = _common.run_git(
+        ["ls-files", "--error-unmatch", "--", ":(literal)" + rel], toplevel
+    )
     if out.returncode == 0:
         return True
     if out.returncode == 1:
