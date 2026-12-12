@@ -1063,3 +1063,16 @@ tester가 행 1에서 모호하다고 보고한 항목을 메인 대화가 확�
 | A49 | `render` | C14 `- 판정:` 줄은 `verdict` 필드와 늘 일치합니다: 경고 수에 `len(baseline_inferences)`를 더하므로 추정만 있으면 「경고 N」입니다. 「추정한 baseline」 절은 요약 줄 뒤 계획표 아래의 마크다운 표(열: `단위 \| baseline \| 근거`)이고 `baseline_inferences`가 비면 절 전체를 생략합니다. 값의 `\|`·개행은 이스케이프합니다(기존 표와 같음) |
 | A50 | 추정값의 위치 | `merge_scan`은 추정한 baseline을 `result.spec`의 해당 단위 `version.baseline`에 채우고(그래야 `impact`가 읽음), 같은 내용을 `ScanResult.inferred_baselines`(단위, baseline, source, evidence)에 둡니다. `plan`이 이것을 `Plan.baseline_inferences`로 옮깁니다. `to_toml`은 `infer_spec`의 결과에만 쓰이고 `infer_spec`은 추정하지 않으므로 추정값은 명세 파일에 나가지 않습니다 |
 | A51 | I10 통합 시험 | `integration/release-flow`의 I10(planned→existing 전이, 태그 없음)은 이제 단위 도입 커밋을 baseline으로 추정하므로 `no-baseline`(종료 3)이 아니라 추정 baseline과 `baseline_inferences` 1건을 기대하도록 갱신합니다(통합 범위 tester) |
+
+### 행 11 리뷰 반영 (code·security, 2026-12-12)
+
+CRITICAL·HIGH 지적은 없었고, 채택한 4건입니다.
+
+| # | 대상 | 확정한 내용 |
+|---|---|---|
+| A52 | 읽을 수 없는 이력 (MEDIUM) | 과거 커밋의 매니페스트가 깊게 중첩돼 `RecursionError`를 내거나 버전이 수천 자라 `ValueError`(정수 변환 상한)를 내도 실행이 죽지 않습니다. `rf.manifests`의 파싱은 `RecursionError`를 `ManifestParseError`로, `rf.versions`의 버전 검사는 `ValueError`를 `VersionFormatError`로 바꿔 던집니다(`scan`의 현재 버전 읽기도 같이 막힘). `baseline_version`은 이를 「읽을 수 없음」(None)으로 두고 A41의 이유 문구를 씁니다 |
+| A53 | 읽는 크기 상한 (MEDIUM) | 과거 커밋의 매니페스트 본문이 1 MiB(1048576바이트)를 넘으면 읽을 수 없음으로 봅니다(A41 「읽지 못하는 커밋」과 같은 처리). 횟수는 이미 100으로 제한됩니다 |
+| A54 | `file_commits` 출력 위생 (LOW) | `git log`에 `--no-show-signature --no-color`를 붙여 사용자의 `log.showSignature`·색 설정이 `%H` 출력에 줄을 섞지 못하게 합니다. 출력의 각 줄이 40·64자리 16진 sha가 아니면 `GitError`입니다 |
+| A55 | 태그 후보 버전 (MEDIUM) | 태그에서 뽑은 후보는 `packaging.Version`이 받아들이고 **정규형일 때만**(`str(Version(c)) == c`) 후보입니다. `v1.0.0`·`1.0-1`·`1.0_dev1` 같은 비정규 표기는 무시합니다(현재 버전의 형식 검사와 같은 기준) |
+
+보류(코드 변경 없음): 태그·`evidence`의 마크다운 서식 문자 이스케이프(기존 셀과 같은 수준), `file_commits` 경로의 git 경로 명세 문법(저작 명세에서 오는 신뢰 입력), `assert`의 `-O` 제거(논리상 항상 참), `_finish`·`_verdict`의 기본값 인자, 현재 버전을 못 읽을 때 이유 문구, 오래된 git(2.15 미만)의 `--is-shallow-repository`, 단위 경로 이동의 `--follow`. `plan.py`(796줄)·`scan.py`(764줄)는 800줄 상한에 가까우니 다음에 건드릴 때 먼저 나눕니다.
