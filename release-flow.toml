@@ -20,7 +20,7 @@ path = "book-writer"
 status = "existing"
 
 [units.version]
-baseline = "77b116370a4980c2939ada95602faee03169b8a1"
+baseline = "7bb632b066b7aaaf76cd457980bb5c19762e6aa3"
 file = ".claude-plugin/plugin.json"
 key = "version"
 
@@ -30,7 +30,7 @@ path = "developer"
 status = "existing"
 
 [units.version]
-baseline = "e5eaaa0da407dea2098c8527a490068ae1f16ea2"
+baseline = "f65a8f1ee06418ce225b7fff056982d049b3cd3b"
 file = ".claude-plugin/plugin.json"
 key = "version"
 
@@ -40,7 +40,7 @@ path = "docu-writer"
 status = "existing"
 
 [units.version]
-baseline = "918730631eac9fcbb3b9c5f27266d24dd9ec6d89"
+baseline = "0701bd8b88be1d6b3577071f98f57df7ffc0d9f9"
 file = ".claude-plugin/plugin.json"
 key = "version"
 
@@ -60,7 +60,7 @@ path = "release-flow"
 status = "existing"
 
 [units.version]
-baseline = "9bf02bd598cef99f6e3ead51331a3aa1fa00b6fa"
+baseline = "bc09f981d6420226bb6e40cdb81780b2eeda2c21"
 file = ".claude-plugin/plugin.json"
 key = "version"
 mirrors = [
@@ -73,6 +73,6 @@ path = "shared"
 status = "existing"
 
 [units.version]
-baseline = "f20de786194c6427691d5b58667e87f48bb44f17"
+baseline = "6e7750497e67c7cdf8afe204f1d4fe74ba096ab2"
 file = ".claude-plugin/plugin.json"
 key = "version"
