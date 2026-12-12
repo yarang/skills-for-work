@@ -40,6 +40,26 @@ claude-zai -p "작업 내용" --stream
 - 도구 호출 줄은 120자에서 잘립니다. 전체 이벤트가 필요하면 `--stream` 없이 `--output-format stream-json --verbose`를 직접 붙여 파일로 받습니다.
 - `claude`가 실패하면 그 종료 코드를 그대로 돌려줍니다.
 
+### 입력 토큰 줄이기: `--lean`
+
+`claude-zai`도 Claude Code라서, 지시가 한 줄이어도 `CLAUDE.md`·플러그인·스킬 목록·MCP 도구 정의·훅이 매번 입력으로 함께 들어갑니다. `--lean`은 `--bare`로 실행해 이것들을 읽지 않게 합니다. 도구(Read·Write·Edit·Bash 등)는 그대로 쓸 수 있습니다.
+
+```bash
+claude-zai -p "작업 내용" --lean --stream --permission-mode acceptEdits --allowedTools 'Read Write Edit Glob Grep Bash'
+```
+
+같은 파일 쓰기 작업(3턴)에서 잰 입력 토큰(새 입력 + 캐시 읽기)입니다.
+
+| 실행 방식 | 입력 토큰 |
+|---|---|
+| 기본 | 약 6.8만 |
+| `--disable-slash-commands --strict-mcp-config --setting-sources project --no-session-persistence --tools "Read,Write,Edit,Glob,Grep,Bash"` | 약 1.5만 |
+| `--lean`(`--bare`) | 약 0.2만 |
+
+- `--lean`을 쓰면 `CLAUDE.md`와 스킬이 없으므로, 규칙·맥락은 지시문에 담거나 `--append-system-prompt-file <파일>`로 넘깁니다. 스킬에 의존하는 작업(예: `work-standards:developer`)에는 맞지 않습니다.
+- 기본값은 바꾸지 않았습니다. 필요할 때만 붙이는 옵션입니다.
+- 사용자 전역 `CLAUDE.md`에는 "코드 작성은 zai에게 맡긴다"가 있어서, `--lean` 없이 실행한 zai가 다시 zai에게 위임하려 할 수 있습니다. 위임 작업에는 `--lean`이 안전합니다.
+
 ### 환경 변수
 
 | 변수 | 기본값 | 뜻 |

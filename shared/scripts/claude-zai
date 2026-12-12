@@ -15,8 +15,15 @@ export ANTHROPIC_DEFAULT_OPUS_MODEL="$model" ANTHROPIC_DEFAULT_SONNET_MODEL="$mo
 export ANTHROPIC_DEFAULT_HAIKU_MODEL="${ZAI_FAST_MODEL:-glm-5.3-flash}"
 
 # --stream: -p 실행의 중간 진행(도구 호출·메시지)을 실시간으로 보여 줍니다.
+# --lean: --bare 로 실행해 CLAUDE.md·플러그인·스킬·MCP·훅·자동 메모리를 읽지 않게 합니다(입력 토큰 대폭 감소).
 stream=0; args=()
-for a in "$@"; do [[ "$a" == "--stream" ]] && stream=1 || args+=("$a"); done
+for a in "$@"; do
+  case "$a" in
+    --stream) stream=1 ;;
+    --lean)   args+=(--bare) ;;
+    *)        args+=("$a") ;;
+  esac
+done
 
 if (( stream )); then
   command -v jq >/dev/null || { print -u2 "claude-zai: --stream 에는 jq 가 필요합니다"; exit 2; }
