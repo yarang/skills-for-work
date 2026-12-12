@@ -43,7 +43,7 @@ def baseline_version(unit: Unit, baseline: str, git: Git) -> str | None:
     None은 `changed_same_version`이 unverified로 보고합니다(C11). 여기서는 별도
     질문을 내지 않고 원인은 로그에만 남깁니다. 본문이 1 MiB를 넘거나(A53),
     쓸 수 없는 형식(PEP 440이 아니거나 release가 네 자리 이상, A52)은 현재 버전을
-    읽을 때(rf.scan)와 같은 기준입니다.
+    읽을 때(`rf.repofs`·`rf.scan`)와 같은 기준입니다.
     """
     file, key = unit.version.file, effective_key(unit)
     if file is None or key is None:

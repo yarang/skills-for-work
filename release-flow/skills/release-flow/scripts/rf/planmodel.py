@@ -37,7 +37,7 @@ class LevelsFile(BaseModel):
 RowKind = Literal["변경", "전이", "신규"]
 
 # `Level.why`의 값 하나: baseline 커밋의 트리에 단위 path가 없었다는 사실(A30·A31). 영향 분석·
-# 계획·불변식(`rf.impact`·`rf.plan`·`rf.checks`)이 쓰고 계획표(`rf.render`)가 읽습니다.
+# 계획·불변식(`rf.impact`·`rf.decide`·`rf.checks`)이 쓰고 계획표(`rf.render`)가 읽습니다.
 ABSENT_FROM_BASELINE = "baseline에 없던 단위입니다"
 
 

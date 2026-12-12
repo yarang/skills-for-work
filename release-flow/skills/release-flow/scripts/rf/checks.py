@@ -19,7 +19,7 @@ from rf.errors import RangeSyntaxError, VersionFormatError
 from rf.graph import find_cycle
 from rf.impact import ABSENT_FROM_BASELINE, UnitChange
 from rf.report import CheckName, CheckResult
-from rf.scan import UnitFacts
+from rf.scanmodel import UnitFacts
 from rf.spec import Dependency, Spec, Unit
 from rf.versions import _same_version, canonical, check_range_syntax, range_contains
 
