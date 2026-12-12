@@ -72,6 +72,14 @@ class FakeGit:
         """A30. 이 파일의 단위는 baseline 시점부터 있었으므로 언제나 True입니다(루트 "."도 True)."""
         return True
 
+    def file_commits(self, path: str, limit: int) -> list[str]:
+        """A42. 기존 테스트 동작을 유지하기 위해 기본은 빈 목록입니다."""
+        return []
+
+    def is_shallow(self) -> bool:
+        """A42. 기존 테스트 동작을 유지하기 위해 기본은 False입니다."""
+        return False
+
 
 def _git(fake: FakeGit) -> Git:
     """FakeGit이 Git Protocol을 만족하는지 mypy가 확인하도록 합니다."""

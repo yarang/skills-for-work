@@ -10,7 +10,7 @@ import re
 from typing import Literal
 
 from packaging.specifiers import InvalidSpecifier, Specifier, SpecifierSet
-from packaging.version import InvalidVersion, Version
+from packaging.version import Version
 
 from rf.errors import PrereleaseBumpError, RangeSyntaxError, VersionFormatError
 
@@ -93,10 +93,11 @@ def default_range(initial: str) -> str:
 
 
 def _parse_version(text: str) -> Version:
-    """PEP 440으로 읽습니다. 못 읽으면 packaging.InvalidVersion 대신 VersionFormatError."""
+    """PEP 440으로 읽습니다. 못 읽거나 정수 변환 상한을 넘기면 VersionFormatError (A6·A52)."""
     try:
         return Version(text)
-    except InvalidVersion as e:
+    except ValueError as e:
+        # packaging.InvalidVersion은 ValueError 하위이고, 과다 자릿수 정수 변환도 ValueError입니다.
         raise VersionFormatError(f"PEP 440 버전이 아닙니다: {text!r}") from e
 
 
@@ -142,8 +143,8 @@ def _allows_prereleases(specs: SpecifierSet) -> bool:
 def _specifier_is_prerelease(spec: Specifier) -> bool:
     # 와일드카드("==1.0.*")와 임의 문자열("===foo")은 사전 릴리스를 적을 수 없습니다.
     try:
-        return Version(spec.version).is_prerelease
-    except InvalidVersion:
+        return _parse_version(spec.version).is_prerelease
+    except VersionFormatError:
         return False
 
 

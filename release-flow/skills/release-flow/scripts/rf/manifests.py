@@ -89,12 +89,14 @@ def _parse(text: str, file: str) -> object:
     if file.endswith(".json"):
         try:
             return json.loads(text)
-        except json.JSONDecodeError as e:
+        except (ValueError, RecursionError) as e:
+            # JSONDecodeError는 ValueError 하위이고, 과다 자릿수 정수 변환도 ValueError입니다(A52).
             raise ManifestParseError(f"{file}: JSON을 읽을 수 없습니다: {e}") from e
     if file.endswith(".toml"):
         try:
             return tomllib.loads(text)
-        except tomllib.TOMLDecodeError as e:
+        except (ValueError, RecursionError) as e:
+            # TOMLDecodeError는 ValueError 하위이고, 과다 자릿수 정수 변환도 ValueError입니다(A52).
             raise ManifestParseError(f"{file}: TOML을 읽을 수 없습니다: {e}") from e
     raise ManifestParseError(f"지원하지 않는 매니페스트 형식입니다: {file!r} (.json, .toml만)")
 

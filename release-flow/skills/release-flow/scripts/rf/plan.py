@@ -38,6 +38,7 @@ from rf.gitq import Git
 from rf.graph import find_cycle, topo_layers
 from rf.impact import ABSENT_FROM_BASELINE, Transfer, UnitChange, propagate, unit_changes
 from rf.planmodel import (
+    BaselineInference,
     Level,
     LevelEntry,
     LevelsFile,
@@ -58,6 +59,7 @@ from rf.spec import Spec, Unit, effective_initial, parse_spec, validate_spec
 from rf.versions import _same_version, bump, level_between, range_contains
 
 __all__ = [
+    "BaselineInference",
     "Level",
     "LevelEntry",
     "LevelsFile",
@@ -231,7 +233,7 @@ def _existing_plan(
 ) -> Plan:
     """변경·전이·신규 행과 검사, 변경 없음을 모읍니다."""
     spec = scan.spec
-    changes, found = _changes(spec, git)
+    changes, found = _changes(spec, git, scan.baseline_failure_reasons)
     decided = _decided(spec, changes, scan.facts, levels)
     proposals = {c.unit.id: c.to_version for c in decided if c.to_version is not None}
     # 신규 행(A31)은 올라가지 않았으니 전이의 시작점과 "범위 충족" 설명의 제공자가 되지 않으며(A32),
@@ -255,10 +257,13 @@ def _existing_plan(
         unchanged,
         questions,
         None,
+        scan.inferred_baselines,
     )
 
 
-def _changes(spec: Spec, git: Git | None) -> tuple[dict[str, UnitChange], list[OpenQuestion]]:
+def _changes(
+    spec: Spec, git: Git | None, failure_reasons: Mapping[str, str] | None = None
+) -> tuple[dict[str, UnitChange], list[OpenQuestion]]:
     """git이 없으면 영향 분석 없이 existing 단위마다 git-unavailable 질문 (C13 규칙 3)."""
     if git is None:
         return {}, [
@@ -266,7 +271,7 @@ def _changes(spec: Spec, git: Git | None) -> tuple[dict[str, UnitChange], list[O
             for unit in spec.units
             if unit.status == "existing"
         ]
-    return unit_changes(spec, git)
+    return unit_changes(spec, git, baseline_failure_reasons=failure_reasons)
 
 
 def _blocked(checks: Sequence[CheckResult]) -> bool:
@@ -710,6 +715,7 @@ def _finish(
     unchanged: Sequence[Unchanged],
     questions: Sequence[OpenQuestion],
     structure: Structure | None,
+    baseline_inferences: Sequence[BaselineInference] = (),
 ) -> Plan:
     """목록을 정렬하고 판정을 정해 plan.json 모델을 만듭니다 (C13 규칙 11·12)."""
     ordered_questions = sorted(
@@ -722,13 +728,14 @@ def _finish(
             "mode": mode,
             "spec_source": spec_source,
             "head": _head(git),
-            "verdict": _verdict(checks, ordered_mismatches, ordered_questions),
+            "verdict": _verdict(checks, ordered_mismatches, ordered_questions, baseline_inferences),
             "rows": [row.model_dump(by_alias=True) for row in rows],
             "checks": [check.model_dump() for check in checks],
             "mismatches": [mismatch.model_dump() for mismatch in ordered_mismatches],
             "unchanged": [entry.model_dump() for entry in unchanged],
             "open_questions": [question.model_dump() for question in ordered_questions],
             "structure": None if structure is None else structure.model_dump(),
+            "baseline_inferences": [inf.model_dump() for inf in baseline_inferences],
         }
     )
 
@@ -743,16 +750,19 @@ def _head(git: Git | None) -> str | None:
 
 
 def _verdict(
-    checks: Sequence[CheckResult], mismatches: Sequence[Mismatch], questions: Sequence[OpenQuestion]
+    checks: Sequence[CheckResult],
+    mismatches: Sequence[Mismatch],
+    questions: Sequence[OpenQuestion],
+    inferences: Sequence[BaselineInference] = (),
 ) -> _Verdict:
-    """위에서부터 처음 맞는 것: block > unverified > warn > pass (C13 규칙 11)."""
+    """위에서부터 처음 맞는 것: block > unverified > warn > pass (C13 규칙 11, A43)."""
     results = {check.result for check in checks}
     severities = {SEVERITY[question.code] for question in questions}
     if "block" in results:
         return "block"
     if "unverified" in results or "unverified" in severities:
         return "unverified"
-    if "warn" in results or mismatches or "warn" in severities:
+    if "warn" in results or mismatches or "warn" in severities or inferences:
         return "warn"
     return "pass"
 

@@ -135,6 +135,14 @@ class FakeGit:
         # A30: 루트 "."는 항상 True. 그 밖은 그 rev의 추적 파일 가운데 path 아래가 있는지입니다.
         return path == "." or any(_under(file, path) for file in self._tracked.get(rev, []))
 
+    def file_commits(self, path: str, limit: int) -> list[str]:
+        """A42. 기존 테스트 동작을 유지하기 위해 기본은 빈 목록입니다."""
+        return []
+
+    def is_shallow(self) -> bool:
+        """A42. 기존 테스트 동작을 유지하기 위해 기본은 False입니다."""
+        return False
+
 
 def _git(fake: FakeGit) -> Git:
     """FakeGit이 Git Protocol을 만족하는지 mypy가 확인하도록 합니다."""

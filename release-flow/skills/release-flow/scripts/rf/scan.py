@@ -25,7 +25,7 @@ import os
 import re
 import stat as stat_module
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import TypeAlias, TypeVar
@@ -34,6 +34,7 @@ import regex  # type: ignore[import-untyped]  # py.typed 없이 배포됨
 import tomli_w
 
 from rf._nested import Candidate, Placement, place
+from rf.baseline import BaselineOutcome, infer_baseline
 from rf.errors import ManifestParseError, VersionFormatError
 from rf.gitq import Git
 from rf.manifests import (
@@ -45,6 +46,7 @@ from rf.manifests import (
     read_package_name,
     read_value,
 )
+from rf.planmodel import BaselineInference
 from rf.report import Mismatch, OpenQuestion
 from rf.spec import (
     Dependency,
@@ -96,6 +98,8 @@ class ScanResult:
     facts: dict[str, UnitFacts]  # existing 단위 id → 사실
     mismatches: list[Mismatch]
     questions: list[OpenQuestion]
+    inferred_baselines: list[BaselineInference] = field(default_factory=list)
+    baseline_failure_reasons: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +111,8 @@ class _UnitScan:
     facts: UnitFacts | None
     mismatches: tuple[Mismatch, ...] = ()
     questions: tuple[OpenQuestion, ...] = ()
+    inferred_baseline: BaselineInference | None = None
+    baseline_failure_reason: str | None = None
 
 
 def infer_spec(repo: Path) -> tuple[Spec | None, list[OpenQuestion]]:
@@ -337,7 +343,7 @@ def _scan_unit(
         mismatches.append(
             Mismatch(unit=unit.id, field="version.current", authored=authored, scanned=current)
         )
-    baseline, baseline_mismatch = _merge_baseline(
+    baseline, baseline_mismatch, outcome = _merge_baseline(
         unit, current, spec.conventions.tag_format, git, tags
     )
     if baseline_mismatch is not None:
@@ -352,7 +358,15 @@ def _scan_unit(
         package_name=_package_name(unit.version.file, source),
     )
     merged = unit.model_copy(update={"status": "existing", "version": version})
-    return _UnitScan(merged, tuple(manifests), facts, tuple(mismatches), (*questions, *unreadable))
+    return _UnitScan(
+        merged,
+        tuple(manifests),
+        facts,
+        tuple(mismatches),
+        (*questions, *unreadable),
+        outcome.inference,
+        outcome.failure_reason,
+    )
 
 
 def _unit_dir(root: Path, unit: Unit) -> Path:
@@ -499,30 +513,35 @@ def _unreadable_mirror(unit: Unit, what: str, file: str, key: str, reason: str) 
 
 def _merge_baseline(
     unit: Unit, current: str | None, tag_format: str, git: Git | None, tags: Sequence[str]
-) -> tuple[str | None, Mismatch | None]:
-    """태그가 있으면 그 값, 없으면 존재하는 rev인 저작값, 아니면 None. git이 None이면 저작값 유지(Q2)."""
+) -> tuple[str | None, Mismatch | None, BaselineOutcome]:
+    """① 현재 버전 태그 → ② 존재하는 저작값 → ③ 추정(저작값이 None일 때만). git이 None이면 저작값 유지(Q2)."""
     authored = unit.version.baseline
     if git is None:
-        return authored, None
-    scanned = _scanned_baseline(unit, current, tag_format, git, tags)
+        return authored, None, BaselineOutcome()
+    scanned, outcome = _scanned_baseline(unit, current, tag_format, git, tags)
     if authored is None or scanned is None or scanned == authored:
-        return scanned, None
-    return scanned, Mismatch(
-        unit=unit.id, field="version.baseline", authored=authored, scanned=scanned
+        return scanned, None, outcome
+    return (
+        scanned,
+        Mismatch(unit=unit.id, field="version.baseline", authored=authored, scanned=scanned),
+        outcome,
     )
 
 
 def _scanned_baseline(
     unit: Unit, current: str | None, tag_format: str, git: Git, tags: Sequence[str]
-) -> str | None:
+) -> tuple[str | None, BaselineOutcome]:
     if current is not None:
         tag = tag_format.format(id=unit.id, version=current)
         if tag in tags:
-            return tag
+            return tag, BaselineOutcome()
     authored = unit.version.baseline
-    if authored is not None and git.rev_exists(authored):
-        return authored
-    return None
+    if authored is not None:
+        return (authored if git.rev_exists(authored) else None), BaselineOutcome()
+    outcome = infer_baseline(unit, current, tag_format, git, tags)
+    if outcome.inference is not None:
+        return outcome.inference.baseline, outcome
+    return None, outcome
 
 
 # ── 병합(merge_scan): 의존 ──
@@ -557,6 +576,14 @@ def _scan_result(spec: Spec, scans: Sequence[_UnitScan]) -> ScanResult:
         facts={scan.unit.id: scan.facts for scan in scans if scan.facts is not None},
         mismatches=[mismatch for scan in scans for mismatch in scan.mismatches],
         questions=[question for scan in scans for question in scan.questions],
+        inferred_baselines=[
+            scan.inferred_baseline for scan in scans if scan.inferred_baseline is not None
+        ],
+        baseline_failure_reasons={
+            scan.unit.id: scan.baseline_failure_reason
+            for scan in scans
+            if scan.baseline_failure_reason is not None
+        },
     )
 
 

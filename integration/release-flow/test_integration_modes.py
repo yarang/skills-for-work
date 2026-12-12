@@ -7,6 +7,7 @@ CLI만 subprocess로 부르고 `rf`를 import하지 않습니다. I13 가운데 
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 
 from conftest import (
@@ -29,6 +30,7 @@ from conftest import (
     rows_of,
     run_cli,
     snapshot,
+    unchanged_of,
 )
 
 _UV_TIMEOUT_SECONDS = 120  # I15는 uv가 캐시에서 스크립트 환경을 만들 시간을 둡니다.
@@ -78,14 +80,23 @@ def test_i9_stale_authored_current_is_reported_not_overwritten(
 # ── I10 planned→existing 전이 ──
 
 
+def _inferences_of(document: Mapping[str, object]) -> list[dict[str, object]]:
+    """plan.json의 `baseline_inferences` 목록을 표 목록으로 좁힙니다(A43·A51)."""
+    assert "baseline_inferences" in document, f"baseline_inferences 키 없음: {sorted(document)}"
+    value = document["baseline_inferences"]
+    assert isinstance(value, list)
+    assert all(isinstance(item, dict) for item in value)
+    return value
+
+
 def test_i10_planned_unit_with_existing_manifest_is_treated_as_existing(
     two_units: GitRepo,
 ) -> None:
-    """I10: `status="planned"`인 단위 `newpkg`(path에 package.json 0.1.0이 이미 있음) →
-    `newpkg`는 `신규` 행이 아니고 existing으로 다뤄집니다. 태그가 없으면 `no-baseline`
-    질문, 종료 3."""
+    """I10·A51: `status="planned"`인 단위 `newpkg`(path에 package.json 0.1.0이 이미 있음) →
+    `newpkg`는 `신규` 행이 아니고 existing으로 다뤄집니다. 태그가 없으므로 단위 도입 커밋을
+    baseline으로 추정(`baseline_inferences` 1건)하고 `no-baseline` 질문은 없습니다."""
     two_units.write("newpkg/package.json", plugin_json("newpkg", "0.1.0"))
-    two_units.commit("c3")
+    introduced = two_units.commit("c3")
     before = snapshot(two_units)
 
     result = run_cli(
@@ -98,13 +109,21 @@ def test_i10_planned_unit_with_existing_manifest_is_treated_as_existing(
         stdin=PLANNED_WITH_MANIFEST_SPEC,
     )
 
-    assert result.returncode == 3
+    assert result.returncode == 1
     document = as_json(result.stdout)
+    assert document["verdict"] == "warn"
     assert all(row["id"] != "newpkg" for row in rows_of(document))
-    no_baseline = [
-        question for question in questions_of(document) if question["code"] == "no-baseline"
-    ]
-    assert [question["unit"] for question in no_baseline] == ["newpkg"]
+    assert "newpkg" in [item["id"] for item in unchanged_of(document)]
+    assert all(question["code"] != "no-baseline" for question in questions_of(document))
+    inferences = _inferences_of(document)
+    assert len(inferences) == 1
+    assert (inferences[0]["unit"], inferences[0]["baseline"], inferences[0]["source"]) == (
+        "newpkg",
+        introduced,
+        "version-commit",
+    )
+    evidence = inferences[0]["evidence"]
+    assert isinstance(evidence, str) and evidence.strip() != ""
     assert snapshot(two_units) == before
 
 

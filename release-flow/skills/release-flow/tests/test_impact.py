@@ -73,6 +73,14 @@ class FakeGit:
         baseline에 없던 path가 필요한 테스트는 그때 이 가짜에 추가합니다."""
         return True
 
+    def file_commits(self, path: str, limit: int) -> list[str]:
+        """A42. 기존 테스트 동작을 유지하기 위해 기본은 빈 목록입니다."""
+        return []
+
+    def is_shallow(self) -> bool:
+        """A42. 기존 테스트 동작을 유지하기 위해 기본은 False입니다."""
+        return False
+
 
 def _git(fake: FakeGit) -> Git:
     """FakeGit이 Git Protocol을 만족하는지 mypy가 확인하도록 합니다."""

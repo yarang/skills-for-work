@@ -46,6 +46,7 @@ _CHECK_HEADERS = ("불변식", "결과", "대상", "내용")
 _BREAKDOWN_HEADERS = ("행", "디렉터리", "할 일", "의존 행", "병렬 가능")
 _VERSION_HEADERS = ("행", "단위", "종류", "현재 → 제안", "수준", "근거", "태그 / CHANGELOG")
 _MISMATCH_HEADERS = ("단위", "필드", "저작값", "추정값")
+_INFERENCE_HEADERS = ("단위", "baseline", "근거")
 _CHECK_LABELS: Mapping[str, str] = {
     "provider-first": "제공자 먼저",
     "consumer-range": "소비자 범위",
@@ -111,11 +112,11 @@ def _verdict(plan: Plan) -> str:
 
 def _counts(plan: Plan) -> Counter[str]:
     """차단 = block check, 확인 못 함 = unverified check + unverified 질문,
-    경고 = warn check + mismatch + warn 질문."""
+    경고 = warn check + mismatch + warn 질문 + 추정한 baseline (A49)."""
     counts: Counter[str] = Counter(check.result for check in plan.checks)
     for question in plan.open_questions:
         counts[SEVERITY[question.code]] += 1
-    counts["warn"] += len(plan.mismatches)
+    counts["warn"] += len(plan.mismatches) + len(plan.baseline_inferences)
     return counts
 
 
@@ -134,6 +135,12 @@ def _body(plan: Plan) -> list[str]:
         _MISMATCH_HEADERS,
         [_line(item.unit, item.field, item.authored, item.scanned) for item in plan.mismatches],
     )
+    if plan.baseline_inferences:
+        lines += _table(
+            "추정한 baseline",
+            _INFERENCE_HEADERS,
+            [_line(item.unit, item.baseline, item.evidence) for item in plan.baseline_inferences],
+        )
     unchanged = [f"- {_cell(entry.id)}: {_cell(entry.reason)}" for entry in plan.unchanged]
     questions = [
         f"- {_cell(item.unit) if item.unit is not None else _WHOLE}: {_cell(item.message)}"

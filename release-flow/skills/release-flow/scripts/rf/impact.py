@@ -9,20 +9,19 @@
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Literal
 
-from rf.errors import ManifestParseError, PrereleaseBumpError, RangeSyntaxError, VersionFormatError
+from rf.baseline import baseline_version as _baseline_version
+from rf.errors import PrereleaseBumpError, RangeSyntaxError
 from rf.gitq import Git
-from rf.manifests import read_value
 from rf.planmodel import ABSENT_FROM_BASELINE
 from rf.report import OpenQuestion
 from rf.scan import glob_match
-from rf.spec import Spec, Unit, effective_key
-from rf.versions import bump, check_version_format, range_contains
+from rf.spec import Spec, Unit
+from rf.versions import bump, range_contains
 
 __all__ = [
     "ABSENT_FROM_BASELINE",
@@ -38,7 +37,6 @@ __all__ = [
 `from rf.impact import ABSENT_FROM_BASELINE`을 위해 그대로 다시 내보냅니다.
 """
 
-logger = logging.getLogger(__name__)
 
 _ROOT = "."
 # 요약에는 변경 파일과 계약 일치를 각각 앞 20개까지만 적습니다(C10).
@@ -81,13 +79,19 @@ class Propagation:
     transfers: tuple[Transfer, ...]
 
 
-def unit_changes(spec: Spec, git: Git) -> tuple[dict[str, UnitChange], list[OpenQuestion]]:
+def unit_changes(
+    spec: Spec,
+    git: Git,
+    *,
+    baseline_failure_reasons: Mapping[str, str] | None = None,
+) -> tuple[dict[str, UnitChange], list[OpenQuestion]]:
     """existing이고 baseline이 있는 단위의 변경 파일·계약 일치·요약을 모읍니다.
 
     planned 단위는 결과에도 질문에도 없습니다. baseline이 없으면 `no-baseline`
     질문을 냅니다. 변경이 없는 단위도 빈 `changed_files`로 결과에 들어가므로
     호출자가 "변경 없음"과 no-baseline을 구분할 수 있습니다.
     """
+    reasons = baseline_failure_reasons or {}
     changes: dict[str, UnitChange] = {}
     questions: list[OpenQuestion] = []
     for unit in spec.units:
@@ -95,7 +99,7 @@ def unit_changes(spec: Spec, git: Git) -> tuple[dict[str, UnitChange], list[Open
             continue
         baseline = unit.version.baseline
         if baseline is None:
-            questions.append(_no_baseline(unit))
+            questions.append(_no_baseline(unit, reasons.get(unit.id)))
             continue
         changes[unit.id] = _unit_change(unit, baseline, git)
     return changes, questions
@@ -213,35 +217,6 @@ def _contract_matched(unit: Unit, files: Sequence[str]) -> tuple[str, ...]:
     return tuple(file for file in files if any(glob_match(file, pattern) for pattern in patterns))
 
 
-def _baseline_version(unit: Unit, baseline: str, git: Git) -> str | None:
-    """baseline 시점 매니페스트의 버전. 파일이 없거나 읽지 못하거나 쓸 수 없는 형식이면 None입니다.
-
-    None은 `changed_same_version`이 unverified로 보고합니다(C11). 여기서는 별도
-    질문을 내지 않고 원인은 로그에만 남깁니다. 쓸 수 없는 형식(PEP 440이 아니거나
-    release가 네 자리 이상)은 현재 버전을 읽을 때(rf.scan)와 같은 기준입니다. 여기서
-    막지 않으면 그 값을 비교하는 계획 계산이 예외로 멈춥니다.
-    """
-    file, key = unit.version.file, effective_key(unit)
-    if file is None or key is None:
-        return None
-    text = git.show(baseline, str(PurePosixPath(unit.path) / file))
-    if text is None:
-        return None
-    try:
-        value = read_value(text, file, key)
-        if value is not None:
-            check_version_format(value)
-    except ManifestParseError as e:
-        logger.warning("%s의 baseline %s 매니페스트를 읽을 수 없습니다: %s", unit.id, baseline, e)
-        return None
-    except VersionFormatError as e:
-        logger.warning(
-            "%s의 baseline %s 매니페스트 버전을 쓸 수 없습니다: %s", unit.id, baseline, e
-        )
-        return None
-    return value
-
-
 def _summary(files: Sequence[str], matched: Sequence[str]) -> str:
     """변경 파일 수와 앞 20개, 넘치면 남은 개수. 계약 일치가 있으면 "/ 계약 일치" 절을 덧붙입니다."""
     rest = len(files) - _SUMMARY_HEAD
@@ -257,6 +232,8 @@ def _head(items: Sequence[str]) -> str:
     return ", ".join(items[:_SUMMARY_HEAD])
 
 
-def _no_baseline(unit: Unit) -> OpenQuestion:
+def _no_baseline(unit: Unit, reason: str | None = None) -> OpenQuestion:
     message = f"{unit.id}에 baseline이 없어 변경을 비교할 수 없습니다"
+    if reason:
+        message += f" (태그가 없고 버전을 정한 커밋도 찾지 못했습니다: {reason})"
     return OpenQuestion(code="no-baseline", unit=unit.id, message=message)

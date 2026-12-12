@@ -12,6 +12,7 @@ git은 경로를 저장소 루트 기준으로 돌려주고 `show <rev>:<경로>
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 from typing import Protocol
@@ -24,6 +25,7 @@ _FORBIDDEN_CHARS = ("\0", "\n")
 _REV_NOT_FOUND = 1
 _ROOT = "."
 _COMMIT_SUFFIX = "^{commit}"
+_COMMIT_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 
 class Git(Protocol):
@@ -49,6 +51,14 @@ class Git(Protocol):
 
     def has_path(self, rev: str, path: str) -> bool:
         """그 rev의 트리에 path 아래 추적 파일이 하나라도 있으면 True. 루트 "."는 언제나 True."""
+        ...
+
+    def file_commits(self, path: str, limit: int) -> list[str]:
+        """그 파일을 건드린 커밋 sha 목록(새것부터, 최대 limit개)."""
+        ...
+
+    def is_shallow(self) -> bool:
+        """얕은 저장소이면 True."""
         ...
 
 
@@ -118,6 +128,31 @@ class SubprocessGit:
             return True
         output = self._run("ls-tree", "-r", "--name-only", rev, "--", path)
         return bool(_lines(output))
+
+    def file_commits(self, path: str, limit: int) -> list[str]:
+        """그 파일을 건드린 커밋 sha를 새것부터 최대 limit개 돌려줍니다 (A42·A47·A54)."""
+        _check_path(path)
+        if limit <= 0:
+            return []
+        args = (
+            "log",
+            "--no-show-signature",
+            "--no-color",
+            "--format=%H",
+            f"--max-count={limit}",
+            "--",
+            path,
+        )
+        result = self._execute(*args)
+        if result.returncode == 0:
+            return _commit_shas(result.stdout)
+        if not self.rev_exists("HEAD"):
+            return []
+        raise _failed(self._executable, result, *args)
+
+    def is_shallow(self) -> bool:
+        """얕은 저장소이면 True입니다 (A42)."""
+        return self._run("rev-parse", "--is-shallow-repository").strip() == "true"
 
     def _prefix_below_root(self) -> str:
         """repo가 저장소 루트 아래일 때 git 경로에 붙는 접두사(예: "sub/"). 루트면 빈 문자열.
@@ -199,3 +234,14 @@ def _check_path(path: str) -> None:
 def _lines(text: str) -> list[str]:
     """git의 한 줄짜리 출력을 줄로 나눕니다. 유니코드 줄 구분자(U+2028 등)는 경로의 일부입니다."""
     return [line for line in text.split("\n") if line]
+
+
+def _commit_shas(output: str) -> list[str]:
+    """git log --format=%H 출력이 40·64자리 소문자 16진 sha 줄뿐인지 검증합니다 (A54)."""
+    if not output:
+        return []
+    shas = output.removesuffix("\n").split("\n")
+    for line in shas:
+        if _COMMIT_SHA.fullmatch(line) is None:
+            raise GitError(f"git log 출력에 커밋 sha가 아닌 줄이 섞여 있습니다: {line!r}")
+    return shas

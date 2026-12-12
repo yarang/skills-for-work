@@ -110,6 +110,15 @@ class Structure(BaseModel):
     undecided: list[str]
 
 
+class BaselineInference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    unit: str
+    baseline: str
+    source: Literal["tag", "version-commit"]
+    evidence: str
+
+
 class Plan(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -124,6 +133,7 @@ class Plan(BaseModel):
     unchanged: list[Unchanged]
     open_questions: list[OpenQuestion]
     structure: Structure | None  # mode == "new"일 때만
+    baseline_inferences: list[BaselineInference] = Field(default_factory=list)
 
 
 # ── 직렬화 ──
