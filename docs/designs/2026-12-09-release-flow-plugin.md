@@ -1013,3 +1013,43 @@ tester가 행 1에서 모호하다고 보고한 항목을 메인 대화가 확�
 | A37 | 신규 행 문구·상수 | `kind="신규"`이고 `level.why`가 `ABSENT_FROM_BASELINE`인 행의 할 일은 "baseline에 없던 단위·올리지 않음(현재 …)"입니다(planned 신규 행은 기존 문구). `ABSENT_FROM_BASELINE`은 `rf/planmodel.py`에 정의하고 `rf/impact.py`가 다시 내보냅니다(A12) |
 | A38 | 루트 단위의 접기 | 루트(`.`) 단위가 있으면 그 아래 같은 버전의 비 `plugin.json` 패키지는 모두 루트의 미러로 접힙니다(A28의 결과). 독립 패키지로 두려면 버전을 다르게 하거나 명세에 단위로 직접 적습니다. 문서에 알립니다 |
 
+
+## baseline 추정 설계 (2026-12-12, 승인 대기)
+
+다른 세션(「claude-zai 스크립트 -p 중간 출력」)의 재검토 요청입니다. 이 저장소처럼 `release-flow.toml`도 git 태그도 없으면 모든 단위가 `no-baseline`(종료 3)이라 첫 실행에서 계획표가 비어 있습니다. 지금까지는 이것을 **의도된 동작**으로 두었으나(C11·C13), 첫 실행을 막지 않도록 scan이 baseline을 **추정**해 채우고, 추정임을 plan에 드러내는 것으로 바꿉니다. 1차 범위(읽기 전용) 안이고 새 의존성은 없습니다.
+
+### 설계 결정
+
+| # | 대상 | 확정할 내용 |
+|---|---|---|
+| A39 | 우선순위 | `scan._scanned_baseline`이 세 단계로 찾습니다. ① 현재 버전의 태그(`tag_format`에 `{id}`·현재 버전), ② 존재하는 저작 baseline(rev가 있는 것), ③ **추정**(아래 A40·A41). 앞 단계가 값을 내면 다음은 보지 않습니다. 저작 baseline이 **적혀 있는데 rev가 없으면** 추정하지 않고 지금처럼 `no-baseline`입니다(사용자 오류를 가리지 않음). ③은 저작 baseline이 None일 때만 합니다. `git`이 None이면 추정하지 않습니다 |
+| A40 | 추정 ③a: 가장 최근 태그 | 이 단위의 `tag_format`에 맞는 태그를 모아 그중 **PEP 440 버전이 가장 높고 현재 버전 이하인** 것을 baseline으로 합니다(날짜가 아니라 버전으로 고르므로 결정적입니다. 같은 버전이 둘이면 태그 문자열 오름차순 마지막). 태그에서 버전을 뽑는 방법: `tag_format`에 `{id}`는 단위 id로, `{version}`은 표식 문자로 채워 얻은 앞·뒤 문자열을 태그의 앞·뒤와 비교하고 가운데를 버전 후보로 씁니다(정규식을 만들지 않으므로 ReDoS 위험이 없음). 버전이 PEP 440이 아니거나 현재보다 높은 태그는 무시합니다 |
+| A41 | 추정 ③b: 버전을 정한 커밋 | ③a가 없으면 정본 매니페스트(`version.file`)를 건드린 커밋을 새것부터 최대 100개 가져와(`Git.file_commits(path, limit)`) 각 커밋의 버전을 `impact._baseline_version`과 같은 방법으로 읽습니다. 새것부터 버전이 **현재와 같은 동안** 이어지다 처음 달라지는 직전 커밋, 곧 **현재 버전을 정한 커밋**이 baseline입니다. 이력 끝(100개 미만으로 끝남)까지 같으면 가장 오래된 커밋(단위 도입 커밋)입니다. 추정하지 않는 경우(질문으로 남김): 가장 새 커밋의 버전이 이미 현재와 다름(커밋하지 않은 올림), 읽지 못하거나 PEP 440이 아닌 커밋을 만남, 100개를 넘도록 같음, 얕은 저장소(`Git.is_shallow()`)에서 이력 끝에 닿음 |
+| A42 | git 호출은 gitq에만 | `Git` 프로토콜에 `file_commits(path: str, limit: int) -> list[str]`(`git log --format=%H --max-count=N -- <path>`, 새것부터, 병합 제외 안 함·`--first-parent` 없음)과 `is_shallow() -> bool`(`git rev-parse --is-shallow-repository`)을 더합니다. 기존 `_check_path`·`--` 규칙을 씁니다. 추정 로직은 새 모듈 `rf/baseline.py`에 두고 `scan.py`는 그것을 부르기만 합니다(scan.py가 800줄 상한에 가깝습니다) |
+| A43 | 추정은 사실이 아님 | `Plan`에 `baseline_inferences: list[BaselineInference]`를 더합니다(`unit`, `baseline`(전체 sha 또는 태그), `source`(`"tag"` \| `"version-commit"`), `evidence`(예: `"태그 shared-v0.2.2 (가장 높은 버전)"`, `"버전 키를 0.3.0으로 정한 커밋 f20de78"`)). 추정이 하나라도 있으면 plan의 `verdict`는 **최소 warn**(종료 1)이고 pass(0)가 될 수 없습니다. 추정 때문에 unverified·block이 되지는 않습니다. 스키마 버전은 1 그대로(필드 추가). `render`는 표 아래 「추정한 baseline」 절을 냅니다: 단위, baseline, 근거 |
+| A44 | 저장하지 않음 | 추정한 baseline은 `release-flow.toml`(`to_toml`)에 쓰지 않습니다. 쓰면 다음 실행에서 저작 baseline(②)으로 보여 추정 표시가 사라지고, 오래된 추정이 사실처럼 굳기 때문입니다. `ScanResult`가 `inferred_baselines`를 따로 들고 `plan`이 A43으로 옮깁니다. 사용자가 추정을 받아들이면 `version.baseline`에 직접 적습니다(저작, ②) |
+| A45 | 추정 실패 | ③이 값을 못 내면 지금처럼 `no-baseline` 질문입니다. 메시지에 이유를 더합니다: `"{unit}에 baseline이 없어 변경을 비교할 수 없습니다 (태그가 없고 버전을 정한 커밋도 찾지 못했습니다: {이유})"`. 이유는 위 A41의 "추정하지 않는 경우" 문구입니다 |
+| A46 | 오타 | `templates/release-flow.toml` 17행 「든습니다」→「듭니다」. 코드 변화 없음 |
+
+### 인수 조건
+
+- [ ] A39: 현재 버전의 태그가 있으면 추정하지 않고 그 태그를(`baseline_inferences` 없음). 저작 baseline이 있고 rev가 있으면 그것을. 저작 baseline이 적혀 있는데 rev가 없으면 추정하지 않고 `no-baseline`
+- [ ] A40: 태그 `a-v0.1.0`·`a-v0.2.0`, 현재 0.3.0 → baseline `a-v0.2.0`(source `tag`). 현재 0.1.5 → `a-v0.1.0`. 버전이 현재보다 높은 태그와 PEP 440이 아닌 태그는 무시. `tag_format`이 `v{version}-{id}`처럼 `{version}`이 앞에 와도 동작
+- [ ] A41: 매니페스트 이력 0.1.0(c1) → 0.2.0(c2) → 파일은 c3·c4에서 같은 0.2.0 → baseline c2. 이력이 모두 같은 버전이고 100개 미만이면 가장 오래된 커밋. 가장 새 커밋 버전이 현재와 다르면(미커밋 올림)·읽지 못하는 커밋·100개 초과·얕은 저장소의 이력 끝이면 추정하지 않고 이유가 든 `no-baseline`
+- [ ] A42: `file_commits`·`is_shallow`가 `Git` 프로토콜과 `SubprocessGit`에 있고, 가짜 Git으로 시험 가능. git 호출이 `gitq.py` 밖에 새로 생기지 않음(기존 경계 시험이 통과)
+- [ ] A43: 추정이 있는 plan은 `verdict == "warn"` 이상이고 `baseline_inferences`에 단위·baseline·source·evidence가 있음. 추정이 없는 plan은 필드가 빈 목록이고 기존 출력(snapshot)과 같음. `plan.json`이 스키마 1로 다시 읽힘
+- [ ] A44: 추정이 있는 저장소에서 `to_toml` 출력에 추정한 baseline 값이 없음. 같은 저장소를 두 번 돌려 `plan.json`이 바이트 단위로 같음(결정성)
+- [ ] A45: `no-baseline` 메시지에 이유가 듦
+- [ ] A46: 템플릿 17행에 「듭니다」
+- [ ] 실제 시험: 이 저장소(`release-flow.toml`·태그 없음)에서 `plan --repo .`가 **6개 단위 모두** baseline을 추정하고(`baseline_inferences` 6건) 계획표가 비어 있지 않음. 종료 코드는 기존 규칙(C11·C13)을 따르며 **baseline 추정 때문에 3이 되지 않음**(수준 질문·`changed-same-version` 같은 다른 사유로는 3이나 1이 날 수 있음: 수준이 정해지지 않은 단위의 `level-needs-*` 질문은 종료 3입니다)
+
+### 작업 분해
+
+| 행 | 디렉터리 | 내용 | 스킬 | 순서 |
+|---|---|---|---|---|
+| 11 | `release-flow/skills/release-flow/scripts/rf` | A39~A45: `gitq.file_commits`·`is_shallow`, 새 `rf/baseline.py`, `scan`의 호출, `planmodel.Plan.baseline_inferences`, `plan`의 verdict 하한, `render`의 「추정한 baseline」 절, `no-baseline` 메시지 | python-standards, code-principles | 먼저 |
+| 12 | `release-flow/`와 `docs/plans/` | A43~A46 문서(SKILL.md, README, MANUAL, new-mode, plans의 plan-format·schema)와 템플릿 오타 | repo-docs | ⑧-2 |
+
+- 외부 의존성 변경 없음. 기존 테스트 중 「baseline이 없으면 no-baseline」을 단언하는 것은 tester가 계약(A39·A45)에 맞게 갱신합니다(태그도 이력도 없는 입력으로).
+- 보안: 새 입력은 git 경로(`file_commits`의 path)뿐이고 기존 `_check_path`·`--` 구분자 규칙을 그대로 씁니다. 태그 문자열은 정규식에 넣지 않고 앞·뒤 문자열 비교만 합니다.
+- 열린 질문: (1) 추정이 있으면 종료 1로 고정하는 것(A43)이 첫 실행에서 너무 보수적인지: 근거를 사람이 한 번 확인하도록 하려는 의도입니다. (2) A41의 상한 100은 단위당 `git show` 최대 100번입니다. 6개 단위면 600번 이내이고 첫 실행에만 쓰이지만 큰 저장소에서는 느릴 수 있습니다. (3) A41은 「버전을 정한 이후의 모든 변경」을 아직 올리지 않은 변경으로 봅니다. 버전을 올린 커밋 뒤에 릴리스(태그·배포)가 따로 있었던 저장소에서는 이미 배포된 변경을 다시 올려야 하는 변경으로 보여 줄 수 있고, 이것이 추정이 사실이 아닌 이유입니다.
