@@ -81,8 +81,8 @@ claude-zai -p "작업 내용" --map --stream
 |---|---|---|
 | `LLM_ENV_FILE` | `~/.config/server-guardian/llm.env` | `ZAI_API_KEY`를 읽는 파일 |
 | `ZAI_BASE_URL` | `https://api.z.ai/api/anthropic` | 백엔드 주소 |
-| `ZAI_MODEL` | `glm-5.3` | `--model`과 opus·sonnet 별칭에 쓰는 모델 |
-| `ZAI_FAST_MODEL` | `glm-5.3-flash` | haiku 별칭에 쓰는 모델 |
+| `ZAI_MODEL` | `glm-5.4` | `--model`과 opus·sonnet 별칭에 쓰는 모델 |
+| `ZAI_FAST_MODEL` | `glm-5.3-flash` | haiku 별칭에 쓰는 모델(5.4 계열에는 flash가 없음) |
 | `SOURCEMAP_CONFIG_DIR` | `~/.config/source-map` | `--map`이 읽는 `mcp.json`·`policy.md` 폴더 |
 | `SOURCEMAP_BIN` | `~/working/02_tools_mcp/source-map/.venv/bin/sourcemap` | 실행 뒤 색인 갱신에 쓰는 실행 파일 |
 
@@ -95,7 +95,7 @@ claude-zai -p "작업 내용" --map --stream
 | 종료 코드 2, `--stream 에는 jq 가 필요합니다` | `jq` 설치 |
 | 종료 코드 2, `--map 설정이 없습니다` | `~/.config/source-map/mcp.json`·`policy.md`를 만듦(위 `--map` 절) |
 | `401 token expired or incorrect` | 키가 맞아도 Claude 데스크톱 앱 안에서 실행하면 앱이 물려준 `CLAUDE_CODE_*`·`ANTHROPIC_BASE_URL`과 충돌함. 아래처럼 `env -i`로 실행 |
-| 첫 줄 `unrecognized_model glm-5.3` | 경고일 뿐 동작에는 영향 없음 |
+| 첫 줄 `unrecognized_model glm-5.4` | 경고일 뿐 동작에는 영향 없음 |
 
 데스크톱 앱 안에서 실행할 때:
 
