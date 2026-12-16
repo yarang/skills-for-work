@@ -56,7 +56,7 @@ env -i HOME="$HOME" USER="$USER" PATH="$PATH" TERM=xterm LANG=en_US.UTF-8 \
   < /dev/null > <로그 파일> 2>&1
 ```
 
-- `--map`은 코드 지도(source-map MCP)를 붙여 위치 찾기 왕복을 줄입니다. 기본으로 붙입니다. 저장소를 처음 맡길 때는 먼저 `sourcemap index --root .`를 한 번 돌립니다. 준비가 안 된 컴퓨터에서는 종료 코드 2로 멈추니 `shared/MANUAL.md`의 `--map` 절을 봅니다.
+- `--map`은 코드 지도(source-map MCP)를 붙여 위치 찾기 왕복을 줄입니다. 기본으로 붙입니다. `--map`만으로는 zai가 지도를 몇 번 쓰고 grep으로 돌아갑니다(2026-12-16 관찰: 도구 274회 중 지도 6회, Skill 0회). 그래서 지시서 실행 규칙에 "첫 동작으로 Skill `source-map`을 부른다"를 넣습니다(`templates/brief.md`). `--lean`(`--bare`)은 스킬을 읽지 않으므로 이 규칙과 함께 쓰지 않습니다. 저장소를 처음 맡길 때는 먼저 `sourcemap index --root .`를 한 번 돌립니다. 준비가 안 된 컴퓨터에서는 종료 코드 2로 멈추니 `shared/MANUAL.md`의 `--map` 절을 봅니다.
 - `CCWATCH_PARENT_SESSION`은 ccwatch가 이 실행을 맡긴 세션의 하위 실행으로 잇게 합니다. `env -i`가 비우므로 직접 넘깁니다(값이 비면 무시됨).
 - `< /dev/null`을 빼면 stdin을 기다리며 멈출 수 있습니다. `timeout`이 없는 컴퓨터는 `gtimeout`(coreutils)을 씁니다.
 - 세션 ID를 고정해 두면 보완 작업을 **같은 세션**에 이어 맡길 수 있습니다: `--resume "$SID"`. 새 기능은 새 세션으로 시작하고, 같은 세션의 보완은 1~2회까지만 합니다.
