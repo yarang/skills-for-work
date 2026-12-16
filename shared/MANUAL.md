@@ -83,8 +83,11 @@ claude-zai -p "작업 내용" --lean --stream --permission-mode acceptEdits --al
 
 ```bash
 env -i HOME="$HOME" USER="$USER" PATH="$PATH" TERM=xterm LANG=en_US.UTF-8 \
+  CCWATCH_PARENT_SESSION="$CLAUDE_CODE_SESSION_ID" \
   claude-zai -p "작업 내용" --stream
 ```
+
+`CCWATCH_PARENT_SESSION`은 ccwatch가 이 zai 실행을 맡긴 세션의 하위 실행으로 잇는 데 씁니다(ccwatch M13 4단계). `env -i`가 환경을 비우므로 직접 넘겨야 합니다. `nohup`으로 띄워 부모 프로세스가 사라져도 연결됩니다. Claude Code 밖에서 실행해 `CLAUDE_CODE_SESSION_ID`가 비어 있으면 ccwatch가 무시합니다.
 
 ### 다른 컴퓨터에 배포
 
