@@ -16,18 +16,33 @@ export ANTHROPIC_DEFAULT_HAIKU_MODEL="${ZAI_FAST_MODEL:-glm-5.3-flash}"
 
 # --stream: -p 실행의 중간 진행(도구 호출·메시지)을 실시간으로 보여 줍니다.
 # --lean: --bare 로 실행해 CLAUDE.md·플러그인·스킬·MCP·훅·자동 메모리를 읽지 않게 합니다(입력 토큰 대폭 감소).
-stream=0; args=()
+# --map: sourcemap MCP와 짧은 사용 정책을 주입합니다. --lean --map 조합도 가능합니다.
+stream=0; map=0; args=()
 for a in "$@"; do
   case "$a" in
     --stream) stream=1 ;;
     --lean)   args+=(--bare) ;;
+    --map)    map=1 ;;
     *)        args+=("$a") ;;
   esac
 done
 
+if (( map )); then
+  MAP_DIR="${SOURCEMAP_CONFIG_DIR:-$HOME/.config/source-map}"
+  [[ -r "$MAP_DIR/mcp.json" && -r "$MAP_DIR/policy.md" ]] || { print -u2 "claude-zai: --map 설정이 없습니다: $MAP_DIR"; exit 2; }
+  args+=(--mcp-config "$MAP_DIR/mcp.json" --append-system-prompt-file "$MAP_DIR/policy.md")
+fi
+
+refresh_map() {
+  if (( map )); then
+    "${SOURCEMAP_BIN:-$HOME/working/02_tools_mcp/source-map/.venv/bin/sourcemap}" refresh --root "$PWD" --changed --wait >/dev/null 2>&1 || true
+  fi
+}
+
 if (( stream )); then
   command -v jq >/dev/null || { print -u2 "claude-zai: --stream 에는 jq 가 필요합니다"; exit 2; }
   setopt pipefail
+  code=0
   "$HOME/.local/bin/claude" --model "$model" "${args[@]}" \
       --output-format stream-json --verbose \
     | jq -rj --unbuffered '
@@ -38,7 +53,11 @@ if (( stream )); then
           else empty end
         elif .type=="result" then
           "── \(if .is_error then "실패" else "완료" end) (\((.duration_ms//0)/1000|floor)초) ──\n"
-        else empty end'
-  exit $?
+        else empty end' || code=$?
+  refresh_map
+  exit $code
 fi
-exec "$HOME/.local/bin/claude" --model "$model" "${args[@]}"
+code=0
+"$HOME/.local/bin/claude" --model "$model" "${args[@]}" || code=$?
+refresh_map
+exit $code

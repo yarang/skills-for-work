@@ -60,6 +60,21 @@ claude-zai -p "작업 내용" --lean --stream --permission-mode acceptEdits --al
 - 기본값은 바꾸지 않았습니다. 필요할 때만 붙이는 옵션입니다.
 - 사용자 전역 `CLAUDE.md`에는 "코드 작성은 zai에게 맡긴다"가 있어서, `--lean` 없이 실행한 zai가 다시 zai에게 위임하려 할 수 있습니다. 위임 작업에는 `--lean`이 안전합니다.
 
+### 코드 지도 쓰기: `--map`
+
+`--map`은 source-map MCP(`sourcemap mcp`)를 붙이고, "넓게 읽기 전에 지도를 먼저 보라"는 짧은 정책을 시스템 프롬프트에 덧붙입니다. zai가 고칠 위치를 찾느라 파일 읽기·grep을 수십 번 왕복하는 일을 줄입니다. 실행이 끝나면 바뀐 파일만 색인을 갱신합니다(`sourcemap refresh --changed`).
+
+```bash
+sourcemap index --root .                       # 저장소마다 처음 한 번
+claude-zai -p "작업 내용" --map --stream
+```
+
+- 준비물: `~/working/02_tools_mcp/source-map`(`uv sync`로 만든 `.venv`)과 `~/.config/source-map/mcp.json`·`policy.md`. 설정이 없으면 종료 코드 2로 멈춥니다.
+- `mcp.json`의 `command`는 그 컴퓨터의 절대경로입니다(studio는 `/Volumes/Data01/...`). `.venv`는 Syncthing 동기화에서 빠지므로 컴퓨터마다 `uv sync`를 합니다.
+- `--lean --map`도 됩니다(`--bare`여도 `--mcp-config`로 넘긴 MCP는 읽습니다).
+- 과제문을 한국어로만 쓰면 지도 검색(FTS)이 약합니다. 지시문에 함수·타입 이름 같은 영어 식별자를 넣습니다.
+- 정책만으로는 zai가 지도 대신 grep을 쓰기도 합니다. 지시문에 "먼저 `context_for_task`로 위치를 찾고 must_read 범위만 읽는다"를 적으면 확실합니다.
+
 ### 환경 변수
 
 | 변수 | 기본값 | 뜻 |
@@ -68,6 +83,8 @@ claude-zai -p "작업 내용" --lean --stream --permission-mode acceptEdits --al
 | `ZAI_BASE_URL` | `https://api.z.ai/api/anthropic` | 백엔드 주소 |
 | `ZAI_MODEL` | `glm-5.3` | `--model`과 opus·sonnet 별칭에 쓰는 모델 |
 | `ZAI_FAST_MODEL` | `glm-5.3-flash` | haiku 별칭에 쓰는 모델 |
+| `SOURCEMAP_CONFIG_DIR` | `~/.config/source-map` | `--map`이 읽는 `mcp.json`·`policy.md` 폴더 |
+| `SOURCEMAP_BIN` | `~/working/02_tools_mcp/source-map/.venv/bin/sourcemap` | 실행 뒤 색인 갱신에 쓰는 실행 파일 |
 
 ### 종료 코드와 오류
 
@@ -76,6 +93,7 @@ claude-zai -p "작업 내용" --lean --stream --permission-mode acceptEdits --al
 | 종료 코드 2, `…을 읽을 수 없습니다` | `LLM_ENV_FILE`이 없거나 읽기 권한이 없음 |
 | 종료 코드 2, `ZAI_API_KEY 가 없습니다` | env 파일에 `ZAI_API_KEY=` 줄이 없음 |
 | 종료 코드 2, `--stream 에는 jq 가 필요합니다` | `jq` 설치 |
+| 종료 코드 2, `--map 설정이 없습니다` | `~/.config/source-map/mcp.json`·`policy.md`를 만듦(위 `--map` 절) |
 | `401 token expired or incorrect` | 키가 맞아도 Claude 데스크톱 앱 안에서 실행하면 앱이 물려준 `CLAUDE_CODE_*`·`ANTHROPIC_BASE_URL`과 충돌함. 아래처럼 `env -i`로 실행 |
 | 첫 줄 `unrecognized_model glm-5.3` | 경고일 뿐 동작에는 영향 없음 |
 
