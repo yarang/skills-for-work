@@ -54,7 +54,7 @@ touch <작업폴더>/zai-<이름>.start                      # 사후 점검(⑤
 env -i HOME="$HOME" USER="$USER" PATH="$PATH" TERM=xterm LANG=en_US.UTF-8 \
   CCWATCH_PARENT_SESSION="$CLAUDE_CODE_SESSION_ID" \
   timeout 7200 claude-zai --map -p "$(cat <지시서>)" --session-id "$SID" \
-  --permission-mode acceptEdits --allowedTools "Read,Write,Edit,Glob,Grep,Bash" \
+  --permission-mode acceptEdits --allowedTools "Read,Write,Edit,Glob,Grep,Bash,mcp__sourcemap" \
   --output-format stream-json --verbose \
   < /dev/null > <작업폴더>/zai-<이름>.jsonl 2> <작업폴더>/zai-<이름>.err
 echo "RC=$?" > <작업폴더>/zai-<이름>.rc                # 끝 표지: 종료 코드와 끝난 시각
@@ -63,6 +63,7 @@ echo "RC=$?" > <작업폴더>/zai-<이름>.rc                # 끝 표지: 종�
 - `--map`은 코드 지도(source-map MCP)를 붙여 위치 찾기 왕복을 줄입니다. 기본으로 붙입니다. `--map`만으로는 zai가 지도를 몇 번 쓰고 grep으로 돌아갑니다(2026-12-16 관찰: 도구 274회 중 지도 6회, Skill 0회). 그래서 지시서 실행 규칙에 "첫 동작으로 Skill `source-map`을 부른다"를 넣습니다(`templates/brief.md`). `--lean`(`--bare`)은 스킬을 읽지 않으므로 이 규칙과 함께 쓰지 않습니다. 저장소를 처음 맡길 때는 먼저 `sourcemap index --root .`를 한 번 돌립니다. 준비가 안 된 컴퓨터에서는 종료 코드 2로 멈추니 `shared/MANUAL.md`의 `--map` 절을 봅니다.
 - `CCWATCH_PARENT_SESSION`은 ccwatch가 이 실행을 맡긴 세션의 하위 실행으로 잇게 합니다. `env -i`가 비우므로 직접 넘깁니다(값이 비면 무시됨).
 - `< /dev/null`을 빼면 stdin을 기다리며 멈출 수 있습니다. `timeout`이 없는 컴퓨터는 `gtimeout`(coreutils)을 씁니다.
+- `--map`을 붙이면 `--allowedTools`에 `mcp__sourcemap`도 넣습니다. 넣지 않으면 헤드리스 실행에서 지도 도구 호출이 "permissions … haven't granted" 오류로 거부되고, zai는 grep으로 돌아갑니다(2026-12-17 실측: 같은 과제에서 없으면 거부, 있으면 즉시 실행). 지도를 쓰지 않는 실행이면 `--map`과 이 항목을 함께 뺍니다.
 - `timeout`은 7200초(2시간)를 기본으로 합니다. 3600초면 여러 파일에 걸친 구현이 잘립니다. 위 블록은 한 스크립트로 묶어 백그라운드로 돌리고, 끝 표지(`.rc`)를 사후 점검과 감시가 읽습니다. 2시간에서 백그라운드 실행이 잘린 적이 있으니 더 길어질 작업은 나눕니다.
 - 기다리는 동안 로그에서 `"error_status":429`·`401`이 나오는지 30초마다 찾는 스크립트를 따로 하나 띄우면 한도·인증 오류를 바로 알 수 있습니다(`commands_changed` 줄은 빼고 찾습니다).
 - `--output-format stream-json --verbose`는 사후 점검 스크립트가 도구 호출을 읽으려면 필요합니다. 사람이 중간 진행만 보려면 `--stream`을 씁니다(둘을 함께 쓰지 않습니다).

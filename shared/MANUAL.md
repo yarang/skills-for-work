@@ -71,6 +71,7 @@ claude-zai -p "작업 내용" --map --stream
 
 - 준비물: `~/working/02_tools_mcp/source-map`(`uv sync`로 만든 `.venv`)과 `~/.config/source-map/mcp.json`·`policy.md`. 설정이 없으면 종료 코드 2로 멈춥니다.
 - `mcp.json`의 `command`는 그 컴퓨터의 절대경로입니다(studio는 `/Volumes/Data01/...`). `.venv`는 Syncthing 동기화에서 빠지므로 컴퓨터마다 `uv sync`를 합니다.
+- 헤드리스(`-p`) 실행에서는 `--allowedTools`에 `mcp__sourcemap`도 넣어야 합니다. 빠지면 지도 호출이 권한 오류로 거부됩니다(2026-12-17 실측).
 - `--lean --map`도 됩니다(`--bare`여도 `--mcp-config`로 넘긴 MCP는 읽습니다).
 - 과제문을 한국어로만 쓰면 지도 검색(FTS)이 약합니다. 지시문에 함수·타입 이름 같은 영어 식별자를 넣습니다.
 - 정책만으로는 zai가 지도 대신 grep을 쓰기도 합니다. 지시문에 "먼저 `context_for_task`로 위치를 찾고 must_read 범위만 읽는다"를 적으면 확실합니다.
