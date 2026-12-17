@@ -43,6 +43,12 @@
     "peak_context_tokens": 152000
   },
   "tokens": {"input": 0, "output": 0, "cache_creation": 0, "cache_read": 0},
+  "time": {
+    "tool_exec_s_by_kind": {"build_test": 1753, "edit": 92, "search": 8, "map": 6, "read": 3, "shell_other": 0},
+    "model_s": 2945,
+    "dev_s": 3037, "test_s": 1753, "test_share": 0.36,
+    "phases_s": {"explore": 1319, "develop": 3297, "finish": 204}
+  },
   "ratios": {"map_share_of_locate": 0.31, "ranged_read_share": 0.78, "edit_share": 0.22},
   "warnings": 0
 }
@@ -69,6 +75,14 @@
 - `peak_context_tokens`: assistant 응답마다 `input + cache_read + cache_creation`의 최댓값.
 - `milestones_s`: 첫 assistant 레코드부터 그 kind의 첫 호출까지 초.
 
+### 시간 분류 (`time`)
+
+- **도구 실행 시간:** `tool_use`가 든 assistant 레코드의 `timestamp`부터, 같은 `tool_use_id`의 `tool_result`가 든 user 레코드의 `timestamp`까지. kind별로 더해 `tool_exec_s_by_kind`. 결과가 없는(끊긴) 호출은 더하지 않고 `warnings`에 셉니다. 한 assistant 레코드에 도구가 여럿이면(병렬 호출) 각 결과까지를 따로 재되, kind 합계가 벽시계 시간을 넘을 수 있음을 보고서 각주에 적습니다.
+- **모델 시간 `model_s`:** 도구 결과(또는 첫 user 레코드)를 받은 시각부터 다음 assistant 레코드 시각까지의 합. 모델이 생각하고 답·코드를 쓰는 시간입니다.
+- **개발 대 시험:** `test_s = tool_exec_s_by_kind.build_test`, `dev_s = model_s + edit + read + search + map + shell_other + skill`(도구 실행), `test_share = test_s / (dev_s + test_s)`.
+- **단계 `phases_s`:** `explore` = 시작 → 첫 `edit`, `develop` = 첫 `edit` → 마지막 `edit`, `finish` = 마지막 `edit` → 끝. 편집이 없으면 모두 `explore`.
+- 2026-12-17 시험 계산(손 스크립트): M14 2단계 80분 = 빌드·시험 29분 + 모델 49분 + 편집 1.5분, M15 1단계 45분(진행 중) = 시험 24분 + 모델 20분. 판별 시험 때 전체 시험을 되풀이해 돌린 것이 시험 시간의 주원인으로 보입니다.
+
 ## 4. 명령
 
 ```
@@ -81,6 +95,7 @@ zai-stats report [--since 30d] [--project <cwd>] [--out report.md] [--svg chart.
 - `show`: 실행 하나를 사람이 읽는 표로(또는 `--json`).
 - `report`: 기간 안 실행을 비교하는 Markdown 보고서.
   - 표 1 실행별: 제목, 시간, 첫 편집까지, 도구 합계와 kind별, 지도 비율, 범위 읽기 비율, 최대 컨텍스트, 토큰.
+  - 표 1-2 시간: 실행별 개발(모델·편집·읽기 등)·시험 시간과 `test_share`, 단계별(탐색·개발·마무리) 시간.
   - 표 2 묶음 비교: `--baseline` 앞/뒤(또는 Skill `source-map`을 부른 실행/안 부른 실행) 중앙값.
   - 표 3 컨텍스트를 가장 많이 채운 파일 상위 10.
   - "개선 신호" 절: 아래 규칙에 걸린 실행과 이유를 적습니다(판정만, 추측 문장 없음).
@@ -89,7 +104,9 @@ zai-stats report [--since 30d] [--project <cwd>] [--out report.md] [--svg chart.
     - `whole_file` 읽기가 있고 그 파일이 2,000줄 이상(줄 수를 알 수 있을 때)
     - 같은 파일을 5번 넘게 읽음
     - `skill`에 `source-map`이 없음
-  - `--svg`: 실행별 막대(kind별 누적, 도구 호출 수)와 첫 편집까지 시간을 그린 SVG 두 개를 한 파일에. 이중 축 금지(두 그림을 위아래로).
+    - `test_share > 0.4`(시험 실행이 시간의 40% 초과)
+    - `explore`가 전체의 30% 초과
+  - `--svg`: 실행별 막대(kind별 누적, 도구 호출 수), 실행별 시간 막대(개발·시험 누적, 분), 첫 편집까지 시간을 그린 그림 세 개를 한 파일에 위아래로. 이중 축 금지.
 - 종료 코드: 성공 0, 입력 없음 0(빈 보고서), 사용법 오류 2.
 
 ## 5. 범위 밖
@@ -104,4 +121,5 @@ zai-stats report [--since 30d] [--project <cwd>] [--out report.md] [--svg chart.
 |---|---|---|
 | 1 | `collect`·`show`, 분류·컨텍스트·토큰 계산, 시험 | 가짜 jsonl 고정 자료로 kind별 수·마일스톤·범위 읽기·peak 계산 시험 통과. 판별 시험: `sed -n`을 search가 아닌 shell_other로 바꾼 사본이면 실패 |
 | 2 | `report` Markdown·SVG | 고정 자료 2묶음으로 비교표·개선 신호 시험 |
+| 2b | `time` 계산(도구 실행·모델·개발 대 시험·단계)과 보고서 표 1-2·시간 그림·시간 신호 | 고정 자료로 kind별 실행 시간·`model_s`·`phases_s`를 손 계산과 비교. 병렬 호출·끊긴 호출 시험. 판별 시험: 모델 시간을 도구 결과가 아닌 이전 assistant 시각부터 재게 바꾼 사본은 실패 |
 | 3 | 실제 기록으로 첫 보고서(2026-12-16~17 zai 실행 전부), zai-delegate SKILL.md에 "실행 뒤 `zai-stats collect`" 절차 추가 | 보고서가 저장소 `shared/docs/reports/`에 커밋 |
