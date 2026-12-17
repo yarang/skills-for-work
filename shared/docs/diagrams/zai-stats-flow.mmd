@@ -1,0 +1,12 @@
+flowchart LR
+  A["claude-zai 실행<br/>(--map, --stream)"] --> B["대화 기록<br/>~/.claude/projects/*/&lt;session&gt;.jsonl"]
+  A --> L["--stream 로그<br/>EXIT·완료 시간"]
+  B --> C["zai-stats collect<br/>분류·컨텍스트·토큰"]
+  L -. 선택 .-> C
+  C --> D[("runs.jsonl<br/>실행당 한 줄")]
+  D --> S["zai-stats show"]
+  D --> R["zai-stats report<br/>비교표·개선 신호"]
+  R --> M["report.md"]
+  R --> G["chart.svg"]
+  M --> K["지시서·skill 규칙 개선"]
+  K -. 다음 실행 .-> A

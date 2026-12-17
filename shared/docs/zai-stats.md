@@ -1,0 +1,107 @@
+# zai-stats — 위임 실행의 도구 호출·컨텍스트 통계와 성능 보고서
+
+- 날짜: 2026-12-17
+- 상태: 명세 (1단계 구현 전)
+- 위치: `shared/scripts/zai-stats` (Python 3 표준 라이브러리만, 단일 파일)
+- 구조도: [diagrams/zai-stats-flow.mmd](diagrams/zai-stats-flow.mmd) · [SVG](diagrams/zai-stats-flow.svg)
+
+## 1. 왜
+
+`claude-zai`에게 맡긴 실행이 왜 느린지, 지시서 규칙(`--map`, Skill `source-map`, 코드 원칙)이 효과가 있었는지를 지금은 `--stream` 로그를 grep으로 세어 짐작합니다. 세는 방법이 매번 달라 숫자가 어긋났습니다(2026-12-17: Read를 빼고 세어 합계가 맞지 않음). 실행마다 같은 기준으로 통계를 남기고, 여러 실행을 비교하는 보고서를 만듭니다.
+
+## 2. 입력
+
+- **대화 기록(주 입력):** `~/.claude/projects/<cwd 인코딩>/<sessionId>.jsonl`. zai 실행도 여기에 남습니다(`entrypoint = "sdk-cli"`, assistant 메시지의 `model`이 `glm-*`).
+  - `assistant` 레코드: `timestamp`, `message.model`, `message.usage`(`input_tokens`, `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`), `message.content[]`의 `tool_use`(`name`, `input`).
+  - `user` 레코드: `message.content[]`의 `tool_result`(`tool_use_id`, `content` — 문자열 또는 블록 목록, `is_error`).
+  - `queue-operation`(`operation = "enqueue"`)의 `content`: 지시서 원문. 첫 `# ` 줄을 실행 제목으로 씁니다.
+- **실행 로그(보조, 선택):** `--stream` 로그 파일. 끝의 `EXIT <code>`와 `── 완료 (N초) ──`만 읽습니다. 경로를 주면 붙이고, 없으면 비웁니다.
+- 모르는 레코드 종류·필드는 건너뜁니다. 한 줄이 깨져도 그 줄만 건너뛰고 경고 수를 셉니다.
+
+## 3. 실행 하나의 통계 (`runs.jsonl` 한 줄)
+
+```json
+{
+  "schema": 1,
+  "session_id": "caf76717-…", "title": "M15 1단계 지시서 — …",
+  "cwd": "/Users/…/ccwatch", "model": "glm-5.4", "cli_version": "2.1.347",
+  "started_at": "…Z", "ended_at": "…Z", "duration_s": 4826, "exit_code": 0,
+  "turns": 179,
+  "tools": {
+    "total": 129,
+    "by_kind": {"read": 51, "edit": 29, "search": 22, "build_test": 9, "shell_other": 4,
+                "map": 10, "skill": 3, "tool_search": 1, "other": 0},
+    "map_by_tool": {"get_symbol": 6, "find_references": 2, "search_code": 1, "context_for_task": 1},
+    "skills": ["source-map", "work-standards:code-principles", "work-standards:rust-standards"],
+    "errors": 3
+  },
+  "milestones_s": {"first_skill": 4, "first_map": 20, "first_edit": 1010, "first_test": 2400},
+  "context": {
+    "result_chars_by_kind": {"read": 812345, "search": 120000, "build_test": 90000, "map": 40000, "…": 0},
+    "read": {"calls": 51, "ranged": 40, "whole_file": 11, "chars": 812345, "top_files": [["src/store.rs", 9, 300000]]},
+    "largest_results": [["Read", "src/store.rs", 120000]],
+    "peak_context_tokens": 152000
+  },
+  "tokens": {"input": 0, "output": 0, "cache_creation": 0, "cache_read": 0},
+  "ratios": {"map_share_of_locate": 0.31, "ranged_read_share": 0.78, "edit_share": 0.22},
+  "warnings": 0
+}
+```
+
+### 분류 규칙 (`by_kind`)
+
+| kind | 조건 |
+|---|---|
+| `read` | `Read`, `NotebookRead` |
+| `edit` | `Edit`, `MultiEdit`, `Write`, `NotebookEdit` |
+| `search` | `Grep`, `Glob`, 그리고 `Bash` 중 명령에 `grep`·`rg`·`find`·`ag`·`sed -n`·`awk`(파일 읽기용)·`head`·`tail`·`cat`이 들어간 것 |
+| `build_test` | `Bash` 중 `cargo`·`npm`·`node`·`pytest`·`uv run`·`go test`·`make`·`tsc`·하네스 실행이 들어간 것 (search보다 먼저 판정) |
+| `shell_other` | 나머지 `Bash` |
+| `map` | 이름이 `mcp__sourcemap__`로 시작 |
+| `skill` | `Skill` (`input.skill`을 `skills`에 모음) |
+| `tool_search` | `ToolSearch` |
+| `other` | 그 밖 |
+
+- 분류 표는 스크립트 맨 위 상수 한 곳에 둡니다(바꾸기 쉽게).
+- `locate` = `map + search`. `map_share_of_locate = map / locate`(0으로 나누면 `null`).
+- `ranged` 읽기 = `input`에 `offset` 또는 `limit`이 있는 Read. `whole_file`은 없는 것.
+- `result_chars_by_kind`: 그 kind의 `tool_result` 글자 수 합. 컨텍스트를 무엇이 채웠는지 보는 값입니다.
+- `peak_context_tokens`: assistant 응답마다 `input + cache_read + cache_creation`의 최댓값.
+- `milestones_s`: 첫 assistant 레코드부터 그 kind의 첫 호출까지 초.
+
+## 4. 명령
+
+```
+zai-stats collect [--since 7d] [--project <cwd>] [--log <stream.log>]… [--db ~/.local/share/zai-stats/runs.jsonl]
+zai-stats show <session-id|접두사> [--json]
+zai-stats report [--since 30d] [--project <cwd>] [--out report.md] [--svg chart.svg] [--baseline <날짜|session>]
+```
+
+- `collect`: 대화 기록을 훑어 zai 실행(모델 `glm-*` 또는 `--model-prefix`로 준 접두사)을 찾아 `runs.jsonl`에 넣습니다. 같은 `session_id`는 덮어씁니다(멱등). 아직 끝나지 않은 실행(마지막 레코드가 5분 안)은 `"in_progress": true`로 넣고 다음 collect가 갱신합니다.
+- `show`: 실행 하나를 사람이 읽는 표로(또는 `--json`).
+- `report`: 기간 안 실행을 비교하는 Markdown 보고서.
+  - 표 1 실행별: 제목, 시간, 첫 편집까지, 도구 합계와 kind별, 지도 비율, 범위 읽기 비율, 최대 컨텍스트, 토큰.
+  - 표 2 묶음 비교: `--baseline` 앞/뒤(또는 Skill `source-map`을 부른 실행/안 부른 실행) 중앙값.
+  - 표 3 컨텍스트를 가장 많이 채운 파일 상위 10.
+  - "개선 신호" 절: 아래 규칙에 걸린 실행과 이유를 적습니다(판정만, 추측 문장 없음).
+    - 첫 편집까지 20분 초과
+    - `map_share_of_locate < 0.3`
+    - `whole_file` 읽기가 있고 그 파일이 2,000줄 이상(줄 수를 알 수 있을 때)
+    - 같은 파일을 5번 넘게 읽음
+    - `skill`에 `source-map`이 없음
+  - `--svg`: 실행별 막대(kind별 누적, 도구 호출 수)와 첫 편집까지 시간을 그린 SVG 두 개를 한 파일에. 이중 축 금지(두 그림을 위아래로).
+- 종료 코드: 성공 0, 입력 없음 0(빈 보고서), 사용법 오류 2.
+
+## 5. 범위 밖
+
+- 대화 기록 외 원격 수집, 다른 기기의 기록 합치기(다음 단계: 기기별 `runs.jsonl`을 모아 report에 여러 개를 넘기는 방식).
+- ccwatch hub에 올리기.
+- 비용 환산.
+
+## 6. 단계
+
+| 단계 | 내용 | 받아들일 조건 |
+|---|---|---|
+| 1 | `collect`·`show`, 분류·컨텍스트·토큰 계산, 시험 | 가짜 jsonl 고정 자료로 kind별 수·마일스톤·범위 읽기·peak 계산 시험 통과. 판별 시험: `sed -n`을 search가 아닌 shell_other로 바꾼 사본이면 실패 |
+| 2 | `report` Markdown·SVG | 고정 자료 2묶음으로 비교표·개선 신호 시험 |
+| 3 | 실제 기록으로 첫 보고서(2026-12-16~17 zai 실행 전부), zai-delegate SKILL.md에 "실행 뒤 `zai-stats collect`" 절차 추가 | 보고서가 저장소 `shared/docs/reports/`에 커밋 |
