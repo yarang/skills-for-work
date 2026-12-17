@@ -8,9 +8,15 @@
 자료 다섯(파일 이름 = session-id 의 앞 8글자): (a) aaaaaaaa 지도 사용·범위 읽기,
 (b) bbbbbbbb grep·전체 읽기, (c) cccccccc 깨진 줄·모르는 레코드·진행 중,
 (d) dddddddd 지도 사용, (e) eeeeeeee 지도 미사용(cwd 가 다름).
+이 다섯이 기본 묶음이다(cli·runs 픽스처). 묶음 비교의 손 계산은 이 다섯 기준이라,
+2b 자료는 섞지 않고 time_cli 픽스처가 따로 모은다.
+
+2b 자료 셋: (f) ffffffff enqueue 없는 -p 실행 — 한 응답에 병렬 호출 둘, 결과 없는 호출,
+시험이 절반, (g) gggggggg 하위 에이전트(isSidechain) 레코드, (h) hhhhhhhh 편집 없는 -p 실행.
+시간도 손으로 셌다: 도구 실행 = 호출 레코드 → 결과 레코드, 모델 = 입력(첫 user 레코드·
+도구 결과) → 다음 응답, 그 틈이 600초를 넘으면 API 정체.
 """
 
-import importlib.machinery
 import importlib.util
 import json
 import os
@@ -33,6 +39,9 @@ B = "bbbbbbbb-0002-4000-8000-000000000002"
 C = "cccccccc-0003-4000-8000-000000000003"
 D = "dddddddd-0004-4000-8000-000000000004"
 E = "eeeeeeee-0005-4000-8000-000000000005"
+F = "ffffffff-0006-4000-8000-000000000006"
+G = "gggggggg-0007-4000-8000-000000000007"
+H = "hhhhhhhh-0008-4000-8000-000000000008"
 # 읽기 7번 가운데 범위 읽기(offset·limit) 6번, `sed -n`·Grep 이 search, cargo 가 build_test.
 A_BY_KIND = {
     "read": 7,
@@ -50,30 +59,43 @@ SVG_NS = "{http://www.w3.org/2000/svg}"
 
 @pytest.fixture(scope="session")
 def stats():
-    """확장자 없는 스크립트를 모듈로 불러 함수 단위로도 시험한다."""
-    loader = importlib.machinery.SourceFileLoader("zai_stats", str(SCRIPT))
-    spec = importlib.util.spec_from_loader("zai_stats", loader)
+    """zai_stats 패키지를 파일에서 불러 함수 단위로도 시험한다(sys.path 에는 넣지 않는다)."""
+    package = Path(__file__).resolve().parents[1] / "zai_stats"
+    spec = importlib.util.spec_from_file_location(
+        "zai_stats", package / "__init__.py", submodule_search_locations=[str(package)]
+    )
     module = importlib.util.module_from_spec(spec)
-    sys.modules["zai_stats"] = module  # dataclass 가 모듈 전역을 찾을 수 있게
-    loader.exec_module(module)
+    sys.modules["zai_stats"] = module  # 하위 모듈이 zai_stats._x 로 서로를 찾을 수 있게
+    spec.loader.exec_module(module)
     return module
 
 
 @pytest.fixture
-def cli(stats, tmp_path, capsys):
-    """CLI 를 프로세스 안에서 돌린다. 기록 폴더·DB 는 임시 폴더, 수정 시각·기준 시각은 NOW 고정."""
-    projects = tmp_path / "projects" / "-work-demo"
-    projects.mkdir(parents=True)
-    for path in FIXTURES.glob("*.jsonl"):
-        shutil.copy(path, projects / path.name)
-        os.utime(projects / path.name, (NOW.timestamp(), NOW.timestamp()))
+def make_cli(stats, tmp_path, capsys):
+    """실행기 공장: 넘긴 자료만 임시 기록 폴더에 복사한 뒤 CLI 를 프로세스 안에서 돌린다.
+    DB 는 임시 폴더, 수정 시각·기준 시각은 NOW 고정."""
 
-    def run(*args, now=NOW_TEXT):
-        code = stats.main([*args, "--db", str(db), "--now", now])
-        return code, capsys.readouterr().out
+    def make(*names):
+        projects = tmp_path / names[0][:8] / "-work-demo"
+        projects.mkdir(parents=True)
+        for name in names:
+            shutil.copy(FIXTURES / f"{name}.jsonl", projects / f"{name}.jsonl")
+            os.utime(projects / f"{name}.jsonl", (NOW.timestamp(), NOW.timestamp()))
+        db = tmp_path / f"{names[0][:8]}-runs.jsonl"
 
-    db = tmp_path / "runs.jsonl"
-    return SimpleNamespace(run=run, db=db, projects=projects.parent)
+        def run(*args, now=NOW_TEXT):
+            code = stats.main([*args, "--db", str(db), "--now", now])
+            return code, capsys.readouterr().out
+
+        return SimpleNamespace(run=run, db=db, projects=projects.parent)
+
+    return make
+
+
+@pytest.fixture
+def cli(make_cli):
+    """자료 다섯(A–E)을 둔 기록 폴더의 실행기."""
+    return make_cli(A, B, C, D, E)
 
 
 @pytest.fixture
@@ -84,6 +106,22 @@ def runs(stats, cli):
     )
     assert code == 0, out
     return {run["session_id"]: run for run in stats.load_runs(cli.db)}
+
+
+@pytest.fixture
+def time_cli(make_cli):
+    """2b 자료 셋(F–H)만 둔 실행기."""
+    return make_cli(F, G, H)
+
+
+@pytest.fixture
+def time_runs(stats, time_cli):
+    """2b 자료 셋을 모은 뒤 session_id → 실행 기록."""
+    code, out = time_cli.run(
+        "collect", "--projects-dir", str(time_cli.projects), "--since", "all"
+    )
+    assert code == 0, out
+    return {run["session_id"]: run for run in stats.load_runs(time_cli.db)}
 
 
 # --- 1. (a) 손으로 계산한 값 ----------------------------------------------------
@@ -186,18 +224,22 @@ def test_no_map_run_has_zero_map_share_and_is_flagged(runs, stats, cli):
 
 def test_improvement_signals_list_exactly_what_each_rule_caught(runs, stats):
     assert stats.improvement_signals(runs[A]) == [
-        "같은 파일 반복 읽음: src/store.rs 6번"
+        "같은 파일 반복 읽음: src/store.rs 6번",
+        "탐색 30% 초과: 42%",  # 탐색 1,010초 / 2,400초
+        "API 정체 2회·24분",  # 639초 + 788초 = 1,427초
     ]
     assert stats.improvement_signals(runs[B]) == [
         "첫 편집까지 20분 초과: 30m",
         "지도 비율 낮음: 0%",
         "큰 파일 전체 읽기: src/config.rs 2,000줄",
         "source-map 없음",
+        "탐색 30% 초과: 75%",  # 첫 편집까지 1,800초 / 2,400초
     ]
-    assert stats.improvement_signals(runs[D]) == []
+    assert stats.improvement_signals(runs[D]) == []  # 탐색 25%, 시험 8%, 정체 없음
     assert stats.improvement_signals(runs[E]) == [
         "지도 비율 낮음: 0%",
         "source-map 없음",
+        "탐색 30% 초과: 60%",
     ]
 
 
@@ -233,10 +275,10 @@ def single_read_run(stats, tmp_path, lines, ranged):
     return stats.build_run(session, NOW)
 
 
-def record(kind, message):
+def record(kind, message, at="2026-12-17T10:00:00Z"):
     base = {
         "type": kind,
-        "timestamp": "2026-12-17T10:00:00Z",
+        "timestamp": at,
         "cwd": "/work/demo",
         "version": "2.1.347",
     }
@@ -459,20 +501,31 @@ def test_report_compares_two_groups_by_median(runs, cli, tmp_path):
         "| 캐시 읽기 | 56,500 | 50,800 |",  # (98,400+14,600)/2, (90,100+11,500)/2
     ):
         assert row in report
-    table1 = report.split("## 표 1", 1)[1].split("## 표 2", 1)[0]
-    # (a): 실행 시간, 첫 편집까지, 도구 합계, kind 별(read edit search build_test shell_other map skill tool_search other)
+    table1 = report.split("## 표 1 실행별", 1)[1].split("## 표 1-2", 1)[0]
+    # (a): 실행 시간, 첫 편집까지, 도구 합계, 지도 비율 2/4, 범위 읽기 6/7,
+    # 최대 컨텍스트, 개발 870초 / 시험 100초
     assert "(aaaaaaaa)" in table1 and "(cccccccc · 진행 중)" in table1
+    assert "| 12-16 09:00 | 40m | 16m | 14 | 50% | 86% | 9,655 | 14m/1m |" in table1
     assert (
-        "| 12-16 09:00 | 40m | 16m | 14 | 7 | 1 | 2 | 1 | 0 | 2 | 1 | 0 | 0 |" in table1
-    )
+        "| 제목 | 시작 | 실행 시간 | 첫 편집까지 | 도구 합계 | 지도 비율 | 범위 읽기 비율 | 최대 컨텍스트 | 개발/시험 |"
+        in table1
+    )  # 표 1 은 아홉 열. kind별 수와 토큰은 show 와 JSON 에만 둔다
+    assert "| 14 | 7 | 1 | 2 | 1 | 0 |" not in table1
     assert (
         "| src/config.rs | 1 | 36,000 | 98% | 1 |" in report
     )  # 표 3: 결과 글자 많은 순
     assert (
         "| src/main.rs | 5 | 396 | 1% | 2 |" in report
     )  # a(1번·36글자) + b(4번·360글자)
-    assert "- 진행 중 1건은 표 1 과 차트에만 나타나고" in report
-    check_svg(svg.read_text(encoding="utf-8"), runs=5, stacked=22, first_edit=4)
+    assert "- 진행 중 1건은 표 1, 표 1-2 와 차트에만 나타나고" in report
+    check_svg(
+        svg.read_text(encoding="utf-8"),
+        runs=5,
+        stacked=22,
+        first_edit=4,
+        timed=8,
+        guide=True,
+    )
 
 
 def test_report_baseline_splits_by_date_or_by_session(runs, cli):
@@ -492,7 +545,7 @@ def test_report_with_no_runs_is_empty_but_valid(cli, tmp_path):
     )
     assert "기간 안 실행이 없습니다" in out.read_text(encoding="utf-8")
     assert "걸린 실행이 없습니다" in out.read_text(encoding="utf-8")
-    check_svg(svg.read_text(encoding="utf-8"), runs=0, stacked=0, first_edit=0)
+    check_svg(svg.read_text(encoding="utf-8"), runs=0, stacked=0, first_edit=0, timed=0)
 
 
 def test_report_on_stdout_is_not_mixed_with_status_lines(
@@ -527,8 +580,9 @@ def test_report_period_ends_at_now(runs, cli):
     assert "- 기간: 최근 12h · 실행 3건" in report and "(bbbbbbbb" not in report
 
 
-def check_svg(svg, runs, stacked, first_edit):
-    """SVG 가 XML 로 읽히고 막대마다 <title> 수치가 있다. stacked 은 0 이 아닌 kind 조각의 합이다."""
+def check_svg(svg, runs, stacked, first_edit, timed, guide=False):
+    """SVG 가 XML 로 읽히고 막대마다 <title> 수치가 있다. stacked·timed 은 0 이 아닌 조각의 합
+    (kind별 도구 호출 수, 개발·시험 시간), guide 는 20분 기준선이 그림 안에 보이는지이다."""
     root = ET.fromstring(svg)
     rects = list(root.iter(f"{SVG_NS}rect"))
     bars = [rect for rect in rects if rect.get("data-bar")]
@@ -537,6 +591,7 @@ def check_svg(svg, runs, stacked, first_edit):
         len([rect for rect in bars if rect.get("data-bar") == "first-edit"])
         == first_edit
     )
+    assert len([rect for rect in bars if rect.get("data-bar") == "time"]) == timed
     assert (
         len(rects) >= runs * 2
     )  # 실행 수 × (kind 수 중 0 아닌 것) 이상(범례 9개 포함)
@@ -544,8 +599,11 @@ def check_svg(svg, runs, stacked, first_edit):
     assert root.get("font-family") == "system-ui, sans-serif"
     text = " ".join(element.text or "" for element in root.iter(f"{SVG_NS}text"))
     if runs:
-        assert "첫 편집까지 — 분" in text and "20분 기준" in text
+        assert "첫 편집까지 — 분" in text
+        assert "실행별 시간 — 분" in text  # 세 번째 그림(개발·시험 누적, 분)
         assert "tool_search" in text  # 범례는 9종 고정
+    if guide:  # 기준선은 첫 편집이 20분을 넘는 실행이 있어야 막대 끝보다 왼쪽에 보인다
+        assert "20분 기준" in text
 
 
 # --- show ----------------------------------------------------------------------
@@ -562,6 +620,10 @@ def test_show_prints_one_run_by_id_or_prefix(runs, stats, cli):
         "지도 비율: 50%",
         "캐시 읽기: 98,400",
         "경고: 0",
+        "read: 7",  # 표 1 에서 뺀 kind별 수와 토큰 4종은 show 에 있다
+        "tool_search: 0",
+        "출력 토큰: 1,500",
+        "개발/시험: 14m/1m",
     ):
         assert line in shown
     code, shown = cli.run("show", "cccccccc")
@@ -704,3 +766,200 @@ def test_usage_errors_exit_with_two(stats, cli, capsys):
     with pytest.raises(SystemExit) as stopped:
         stats.main(["nonsense"])
     assert stopped.value.code == 2
+
+
+# --- 7. 2b: 시간 분류·제목 대체·하위 에이전트 -------------------------------------
+# 시간은 손으로 잰 초. kind별 실행 시간은 KINDS 차례(read edit search build_test shell_other
+# map skill tool_search other), 단계는 (탐색, 개발, 마무리), 정체는 입력을 받은 뒤
+# 600초를 넘게 걸린 응답이다.
+TIME_CASES = [
+    (A, (7, 2, 2, 100, 0, 4, 2, 0, 0), 853, 2, 1427, 870, 100, (1010, 0, 1390)),
+    (B, (6, 1, 3, 100, 1, 0, 0, 0, 0), 2279, 0, 0, 2290, 100, (1800, 0, 600)),
+    (C, (1, 0, 0, 0, 0, 0, 0, 0, 1), 599, 1, 2879, 600, 0, (3480, 0, 0)),
+    (D, (1, 1, 0, 100, 0, 1, 1, 0, 0), 1094, 0, 0, 1098, 100, (300, 0, 900)),
+    (E, (1, 1, 1, 0, 1, 0, 0, 0, 0), 991, 0, 0, 995, 0, (600, 0, 400)),
+]
+
+
+@pytest.mark.parametrize(
+    ("session", "exec_s", "model_s", "stalls", "stall_s", "dev_s", "test_s", "phases"),
+    TIME_CASES,
+    ids=[case[0][:8] for case in TIME_CASES],
+)
+def test_time_matches_hand_counted_values(
+    runs, session, exec_s, model_s, stalls, stall_s, dev_s, test_s, phases
+):
+    """(a) 응답 a01·a02 앞에는 입력이 없고, a08 앞 639초와 a12 앞 788초가 정체다.
+    (c) 11:00:01 → 11:10:00 의 599초는 모델 시간으로 남고 other 1초는 개발 시간에 더하지 않는다."""
+    time = runs[session]["time"]
+    assert list(time["tool_exec_s_by_kind"].values()) == list(exec_s)
+    assert (time["model_s"], time["api_stalls"], time["api_stall_s"]) == (
+        model_s,
+        stalls,
+        stall_s,
+    )
+    assert (time["dev_s"], time["test_s"]) == (dev_s, test_s)
+    assert time["phases_s"] == dict(zip(("explore", "develop", "finish"), phases))
+    assert time["test_share"] == pytest.approx(test_s / (dev_s + test_s))
+
+
+def test_api_stall_threshold_is_strictly_over_600_seconds(stats, tmp_path):
+    """도구 결과 뒤 600초까지는 모델 시간이고 601초부터 정체다."""
+    call = {
+        "id": "m1",
+        "model": "glm-5.4",
+        "content": [
+            {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}
+        ],
+    }
+    reply = {
+        "id": "m2",
+        "model": "glm-5.4",
+        "content": [{"type": "text", "text": "끝"}],
+    }
+    done = {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "x"}]}
+
+    def time_of(label, result_at, reply_at):  # 호출 10:00:00 → 결과 → 다음 응답
+        path = tmp_path / label / "-w" / "abababab-0009-4000-8000-000000000009.jsonl"
+        path.parent.mkdir(parents=True)
+        path.write_text(
+            "\n".join(
+                [
+                    record("assistant", call),
+                    record("user", done, result_at),
+                    record("assistant", reply, reply_at),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        return stats.build_run(stats.parse_session(path, "glm-"), NOW)["time"]
+
+    within = time_of("within", "2026-12-17T10:00:01Z", "2026-12-17T10:10:01Z")
+    over = time_of("over", "2026-12-17T10:00:00Z", "2026-12-17T10:10:01Z")
+    assert (within["model_s"], within["api_stalls"]) == (600, 0)
+    assert (over["model_s"], over["api_stalls"], over["api_stall_s"]) == (0, 1, 601)
+
+
+def test_parallel_calls_in_one_response_are_timed_each(time_runs):
+    """t_f01(Bash)·t_f02(Read) 는 한 응답(10:00:05)에서 나갔다. 늦은 결과가 10:12:05 라
+    벽시계는 720초인데 둘을 따로 재어 더하면 1,435초다."""
+    exec_by_kind = time_runs[F]["time"]["tool_exec_s_by_kind"]
+    assert (exec_by_kind["build_test"], exec_by_kind["read"]) == (
+        720,
+        715,
+    )  # 10:00:05 → 10:12:05, 10:00:05 → 10:12:00
+
+
+def test_call_without_result_is_not_timed_and_adds_a_warning(time_runs):
+    run = time_runs[F]  # t_f04(cargo test, 10:12:08) 는 결과가 없다
+    assert run["time"]["tool_exec_s_by_kind"]["build_test"] == 720  # t_f01 것만
+    assert (run["tools"]["total"], run["warnings"]) == (4, 1)  # 호출은 세되 경고 하나
+
+
+def test_run_without_edits_spends_all_time_in_explore(time_runs):
+    assert time_runs[H]["time"]["phases_s"] == {
+        "explore": 50,
+        "develop": 0,
+        "finish": 0,
+    }
+
+
+def test_title_falls_back_to_the_first_user_message(time_runs):
+    """enqueue 가 없는 실행(-p)은 첫 user 메시지의 첫 줄. `# ` 를 떼고 60자에서 자른다."""
+    title = time_runs[F]["title"]  # 둘째 줄 "본문"과 뒤의 user 메시지는 제목이 아니다
+    assert len(title) == 60
+    assert title == "F -p run — title line 012345678901234567890123456789ABCDEFXY"
+    assert time_runs[H]["title"] == "코드 구조만 설명해 줘"
+    assert (
+        time_runs[G]["title"] == "G 하위 에이전트 실행 — 문서 폴더 조사"
+    )  # enqueue 우선
+
+
+def test_sidechain_records_are_counted_apart_from_the_main_line(time_runs):
+    run = time_runs[G]  # 하위 에이전트가 Read·Edit, 본줄이 Agent·Edit
+    tools, time = run["tools"], run["time"]
+    assert (tools["total"], tools["by_kind"]["edit"], tools["by_kind"]["other"]) == (
+        2,
+        1,
+        1,
+    )
+    side_tools, side_time = tools["sidechain"], time["sidechain"]
+    assert (
+        side_tools["total"],
+        side_tools["by_kind"]["read"],
+        side_tools["by_kind"]["edit"],
+    ) == (
+        2,
+        1,
+        1,
+    )
+    assert (
+        time["tool_exec_s_by_kind"]["other"],
+        time["tool_exec_s_by_kind"]["edit"],
+    ) == (
+        300,
+        2,
+    )  # 08:00:00 → 08:05:00, 08:05:10 → 08:05:12
+    assert (time["model_s"], time["dev_s"]) == (58, 60)  # 10초 + 48초
+    assert time["phases_s"] == {"explore": 310, "develop": 0, "finish": 50}
+    assert (
+        side_time["tool_exec_s_by_kind"]["read"],
+        side_time["tool_exec_s_by_kind"]["edit"],
+        side_time["model_s"],
+    ) == (3, 2, 2)
+    # 하위 에이전트의 편집(08:00:10)은 본줄의 첫 편집이 아니고, 그 읽기는 본줄 컨텍스트가 아니다
+    assert run["milestones_s"]["first_edit"] == 310
+    assert run["context"]["read"]["calls"] == 0
+
+
+def test_report_has_time_table_test_signal_and_time_chart(
+    time_runs, time_cli, tmp_path
+):
+    out, svg = tmp_path / "report.md", tmp_path / "chart.svg"
+    assert (
+        time_cli.run("report", "--since", "all", "--out", str(out), "--svg", str(svg))[
+            0
+        ]
+        == 0
+    )
+    report = out.read_text(encoding="utf-8")
+    table = report.split("## 표 1-2 시간", 1)[1].split("## 표 2", 1)[0]
+    assert (
+        "| 제목 | 개발 | 시험 | 시험 비율 | API 정체 | 탐색 | 개발 단계 | 마무리 |"
+        in table
+    )
+    assert (
+        "| F -p run — title line 012345678901234567 (ffffffff) | 12m | 12m | 50% | — | 12m | 0s | 17m |"
+        in table
+    )
+    assert "(gggggggg) | 1m | 0s | 0% | — | 5m | 0s | 50s |" in table
+    assert "(hhhhhhhh) | 1m | 0s | 0% | — | 50s | 0s | 0s |" in table
+    assert "병렬 호출) 합계가 벽시계 시간을 넘을 수 있다" in table  # 각주
+    flagged = report.split("## 개선 신호", 1)[1]
+    assert "- 시험 실행 40% 초과: 50%" in flagged
+    assert "API 정체 " not in flagged  # 이 셋에는 정체가 없다
+    check_svg(svg.read_text(encoding="utf-8"), runs=3, stacked=7, first_edit=2, timed=4)
+
+
+def test_run_collected_before_time_shows_dashes_in_time_columns(
+    runs, stats, cli, tmp_path
+):
+    """time 을 재기 전에 모은 줄(1·2단계 빌드)이 섞여 있어도 보고서와 차트가 깨지지 않는다."""
+    stale = [
+        {key: value for key, value in run.items() if key != "time"}
+        for run in runs.values()
+    ]
+    stats.write_jsonl(cli.db, stale)
+    out, svg = tmp_path / "report.md", tmp_path / "chart.svg"
+    assert (
+        cli.run("report", "--since", "all", "--out", str(out), "--svg", str(svg))[0]
+        == 0
+    )
+    report = out.read_text(encoding="utf-8")
+    table = report.split("## 표 1-2 시간", 1)[1].split("## 표 2", 1)[0]
+    assert "| — | — | — | — | — | — | — |" in table
+    assert "시험 실행 40% 초과" not in report and "API 정체 2회" not in report
+    chart = svg.read_text(encoding="utf-8")
+    assert "시간 없음" in chart
+    check_svg(chart, runs=5, stacked=22, first_edit=4, timed=0, guide=True)

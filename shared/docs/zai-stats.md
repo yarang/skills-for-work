@@ -2,8 +2,21 @@
 
 - 날짜: 2026-12-17
 - 상태: 명세 (1단계 구현 전)
-- 위치: `shared/scripts/zai-stats` (Python 3 표준 라이브러리만, 단일 파일)
+- 위치: `shared/scripts/zai-stats` (Python 3 표준 라이브러리만, 3.11 이상). 진입점은 얇고 구현은 `shared/scripts/zai_stats/` 패키지에 있다(모듈당 800줄 이하).
 - 구조도: [diagrams/zai-stats-flow.mmd](diagrams/zai-stats-flow.mmd) · [SVG](diagrams/zai-stats-flow.svg)
+
+| 파일 | 내용 |
+|---|---|
+| `shared/scripts/zai-stats` | 진입점. `zai_stats.main` 을 부른다 |
+| `shared/scripts/zai_stats/__init__.py` | 공개 이름(`__all__`) |
+| `shared/scripts/zai_stats/_cli.py` | 옵션 표·하위 명령·`main` |
+| `shared/scripts/zai_stats/_classify.py` | 분류표, 대화 기록 읽기(`parse_session`) |
+| `shared/scripts/zai_stats/_collect.py` | 실행 통계, `runs.jsonl` 읽기·쓰기, `collect` |
+| `shared/scripts/zai_stats/_time.py` | 시간 분류(`time`) |
+| `shared/scripts/zai_stats/_report.py` | 보고서 표·개선 신호 |
+| `shared/scripts/zai_stats/_svg.py` | 차트 SVG |
+| `shared/scripts/zai_stats/_show.py` | `show` |
+| `shared/scripts/zai_stats/_format.py` | 값 계산·보이는 꼴 |
 
 ## 1. 왜
 
@@ -123,3 +136,12 @@ zai-stats report [--since 30d] [--project <cwd>] [--out report.md] [--svg chart.
 | 2 | `report` Markdown·SVG | 고정 자료 2묶음으로 비교표·개선 신호 시험 |
 | 2b | `time` 계산(도구 실행·모델·개발 대 시험·단계)과 보고서 표 1-2·시간 그림·시간 신호 | 고정 자료로 kind별 실행 시간·`model_s`·`phases_s`를 손 계산과 비교. 병렬 호출·끊긴 호출 시험. 판별 시험: 모델 시간을 도구 결과가 아닌 이전 assistant 시각부터 재게 바꾼 사본은 실패 |
 | 3 | 실제 기록으로 첫 보고서(2026-12-16~17 zai 실행 전부), zai-delegate SKILL.md에 "실행 뒤 `zai-stats collect`" 절차 추가 | 보고서가 저장소 `shared/docs/reports/`에 커밋 |
+
+### 2b단계에서 더한 것 (2026-12-17)
+
+- `time.api_stall_s`·`time.api_stalls`: 도구 결과를 받은 뒤 다음 응답까지 600초를 넘는 간격. `model_s`·`dev_s`에 넣지 않는다. 보고서 표 1-2 "API 정체" 열과 개선 신호.
+- `tools.sidechain`·`time.sidechain`: `isSidechain` 레코드(하위 에이전트)는 본줄 합계에 섞지 않고 따로 센다. 토큰·턴·최대 컨텍스트는 종전대로 포함.
+- 제목 대체: enqueue 제목이 없으면 첫 사용자 메시지 첫 줄(`# ` 제거, 60자).
+- 표 1은 9열(제목·시작·실행 시간·첫 편집까지·도구 합계·지도 비율·범위 읽기 비율·최대 컨텍스트·개발/시험). kind별 수와 토큰은 표 2·`show`·JSON.
+- 분류 상수(kind 키워드 등)는 `shared/scripts/zai_stats/_classify.py` 맨 위에 있다.
+- 알려진 문제: 편집이 없는 실행(실패 등)의 "탐색" 단계가 실행 시간을 넘게 잡히는 경우가 있다(첫 M17 실행 06ed110c: 실행 11분, 탐색 3h43m).
