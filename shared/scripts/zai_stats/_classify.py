@@ -195,7 +195,8 @@ class Thread:
     calls: list[ToolCall]  # 시각 오름차순
     results: dict[str, ToolResult]
     first_user: datetime | None  # 그 줄의 첫 user 레코드 시각(모델 시간의 첫 시작점)
-    ended: datetime  # assistant·user 레코드 가운데 가장 늦은 시각
+    # 그 줄의 기록(user 레코드, 모델 접두사가 맞는 assistant 레코드) 가운데 가장 늦은 시각
+    ended: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -354,7 +355,10 @@ def read_jsonl(path: Path, *, strict: bool = False) -> tuple[list[dict], int]:
 def parse_session(path: Path, model_prefix: str) -> Session | None:
     """세션 파일 → Session. 모델 접두사가 맞는 assistant 응답이 없으면 None(zai 실행이 아니다).
     isSidechain 레코드는 sidechain 줄에 따로 모은다. 제목은 queue-operation(enqueue) 원문의
-    첫 `# ` 줄이고, 그것이 없으면 첫 user 메시지의 첫 줄이다(-p 로 받은 실행)."""
+    첫 `# ` 줄이고, 그것이 없으면 첫 user 메시지의 첫 줄이다(-p 로 받은 실행).
+    모델 접두사가 다른 assistant 레코드는 그 줄의 기록이 아니므로 응답·호출·끝 시각 어디에도
+    세지 않는다. CLI 가 API 오류·중단 뒤에 스스로 쓰는 알림 레코드(model 이 `<synthetic>`)가
+    그것이라, 실행이 끝난 지 한참 뒤의 시각이 끝 시각으로 새지 않는다."""
     records, warnings = read_jsonl(path)
     lines = {False: _Raw(), True: _Raw()}  # 본줄, 하위 에이전트 줄
     title, prompt = None, ""
@@ -371,9 +375,9 @@ def parse_session(path: Path, model_prefix: str) -> Session | None:
             continue
         side = record.get("isSidechain") is True
         raw = lines[side]
-        raw.activity.append(at)
         message = as_obj(record.get("message"))
         if rtype == "user":
+            raw.activity.append(at)
             if raw.first_user is None:
                 raw.first_user = at
             raw.results.update(_tool_results(message, at))
@@ -383,6 +387,7 @@ def parse_session(path: Path, model_prefix: str) -> Session | None:
             continue
         response = _response(record, at, model_prefix)
         if response is not None:
+            raw.activity.append(at)
             raw.responses.append(response)
             raw.calls.extend(_tool_calls(message, at))
     if not lines[False].responses:

@@ -9,7 +9,7 @@ from __future__ import annotations
 from bisect import bisect_right
 from collections import Counter
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from zai_stats._classify import (
     KINDS,
@@ -68,11 +68,18 @@ def _model_time(thread: Thread, responses: Sequence[Response]) -> tuple[int, int
 
 
 def _phases(
-    calls: Sequence[ToolCall], started: datetime, ended: datetime
+    calls: Sequence[ToolCall],
+    started: datetime,
+    ended: datetime,
+    duration_s: int | None,
 ) -> dict[str, int]:
     """단계(초): explore = 시작 → 첫 edit, develop = 첫 edit → 마지막 edit,
-    finish = 마지막 edit → 끝. 편집이 없으면 모두 explore."""
-    edits = [call.at for call in calls if call.kind == "edit"]
+    finish = 마지막 edit → 끝. 편집이 없으면 모두 explore.
+    duration_s(로그의 실행 시간)를 주면 시작 + duration_s 까지만 잰다. 단계 셋의 합이
+    실행 시간을 넘지 않는다."""
+    if duration_s is not None:
+        ended = min(ended, started + timedelta(seconds=duration_s))
+    edits = [call.at for call in calls if call.kind == "edit" and call.at <= ended]
     if not edits:
         return {"explore": seconds(ended - started), "develop": 0, "finish": 0}
     return {
@@ -82,14 +89,16 @@ def _phases(
     }
 
 
-def build_time(thread: Thread) -> tuple[dict, int]:
-    """한 줄의 time 항목(명세 §3)과 결과 없는 호출 수(경고에 더한다). 응답이 없는 줄은 모두 0."""
+def build_time(thread: Thread, duration_s: int | None = None) -> tuple[dict, int]:
+    """한 줄의 time 항목(명세 §3)과 결과 없는 호출 수(경고에 더한다). 응답이 없는 줄은 모두 0.
+    duration_s 는 로그에서 받은 실행 시간이다. 없으면 기록으로 재므로 단계는 기록 밖으로 나가지
+    않는다."""
     exec_s, unresolved = _tool_exec(thread)
     responses = unique_responses(thread.responses)
     if responses:
         started, ended = responses[0].at, thread.ended
         model_s, stall_s, stalls = _model_time(thread, responses)
-        phases = _phases(thread.calls, started, ended)
+        phases = _phases(thread.calls, started, ended, duration_s)
     else:  # 응답이 없는 줄: 하위 에이전트가 없는 실행의 sidechain
         model_s = stall_s = stalls = 0
         phases = dict.fromkeys(PHASES, 0)

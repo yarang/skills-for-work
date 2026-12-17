@@ -93,7 +93,10 @@
 - **도구 실행 시간:** `tool_use`가 든 assistant 레코드의 `timestamp`부터, 같은 `tool_use_id`의 `tool_result`가 든 user 레코드의 `timestamp`까지. kind별로 더해 `tool_exec_s_by_kind`. 결과가 없는(끊긴) 호출은 더하지 않고 `warnings`에 셉니다. 한 assistant 레코드에 도구가 여럿이면(병렬 호출) 각 결과까지를 따로 재되, kind 합계가 벽시계 시간을 넘을 수 있음을 보고서 각주에 적습니다.
 - **모델 시간 `model_s`:** 도구 결과(또는 첫 user 레코드)를 받은 시각부터 다음 assistant 레코드 시각까지의 합. 모델이 생각하고 답·코드를 쓰는 시간입니다.
 - **개발 대 시험:** `test_s = tool_exec_s_by_kind.build_test`, `dev_s = model_s + edit + read + search + map + shell_other + skill`(도구 실행), `test_share = test_s / (dev_s + test_s)`.
+- **실행의 끝:** user 레코드와 모델 접두사가 맞는 assistant 레코드 가운데 가장 늦은 시각입니다(`ended_at`, 로그가 없을 때의 `duration_s`, 진행 중 판정이 씁니다). 모델 접두사가 다른 assistant 레코드는 응답·호출·토큰·끝 시각 어디에도 세지 않습니다. CLI가 API 오류·중단 뒤에 스스로 쓰는 알림 레코드(`model`이 `<synthetic>`)가 그것이라, 재시도 때문에 몇 시간 뒤에 쓰여도 실행 시간에 들어가지 않습니다.
 - **단계 `phases_s`:** `explore` = 시작 → 첫 `edit`, `develop` = 첫 `edit` → 마지막 `edit`, `finish` = 마지막 `edit` → 끝. 편집이 없으면 모두 `explore`.
+  - 시작은 첫 assistant 응답(`started_at`), 끝은 그 실행의 마지막 기록입니다. 진행 중 실행도 그 실행의 마지막 기록까지만 잽니다.
+  - 단계 셋의 합은 어느 실행에서나 `duration_s`를 넘지 않습니다. 로그의 실행 시간이 기록보다 짧으면 단계는 시작 + `duration_s`에서 끊깁니다.
 - 2026-12-17 시험 계산(손 스크립트): M14 2단계 80분 = 빌드·시험 29분 + 모델 49분 + 편집 1.5분, M15 1단계 45분(진행 중) = 시험 24분 + 모델 20분. 판별 시험 때 전체 시험을 되풀이해 돌린 것이 시험 시간의 주원인으로 보입니다.
 
 ## 4. 명령
@@ -144,4 +147,4 @@ zai-stats report [--since 30d] [--project <cwd>] [--out report.md] [--svg chart.
 - 제목 대체: enqueue 제목이 없으면 첫 사용자 메시지 첫 줄(`# ` 제거, 60자).
 - 표 1은 9열(제목·시작·실행 시간·첫 편집까지·도구 합계·지도 비율·범위 읽기 비율·최대 컨텍스트·개발/시험). kind별 수와 토큰은 표 2·`show`·JSON.
 - 분류 상수(kind 키워드 등)는 `shared/scripts/zai_stats/_classify.py` 맨 위에 있다.
-- 알려진 문제: 편집이 없는 실행(실패 등)의 "탐색" 단계가 실행 시간을 넘게 잡히는 경우가 있다(첫 M17 실행 06ed110c: 실행 11분, 탐색 3h43m).
+- 2026-12-17 수정: 편집이 없는 실행(실패·중단)의 "탐색"이 실행 시간을 넘게 잡히던 것(첫 M17 실행 06ed110c: 탐색 3h 43m). CLI가 API 재시도를 포기하며 3시간 반 뒤에 쓴 알림 레코드(`<synthetic>`)가 끝 시각에 들어가 있었습니다. 끝 시각에서 빼고(§3 실행의 끝), 단계 셋의 합이 `duration_s`를 넘지 않게 했습니다. 같은 실행이 실행 11m·탐색 11m로 나옵니다.

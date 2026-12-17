@@ -231,9 +231,9 @@ def build_run(session: Session, now: datetime, log: dict | None = None) -> dict:
     tokens, peak, turns = _tokens([*main.responses, *side.responses])
     context = _context(joined, Counter(call.kind for call, _ in joined), head.cwd)
     context["peak_context_tokens"] = peak
-    time, unresolved = build_time(main)
-    side_time, side_unresolved = build_time(side)
     logged = (log or {}).get("duration_s")
+    time, unresolved = build_time(main, logged)
+    side_time, side_unresolved = build_time(side)
     return {
         "schema": SCHEMA,
         "session_id": session.session_id,

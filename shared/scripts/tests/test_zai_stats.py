@@ -15,6 +15,9 @@
 시험이 절반, (g) gggggggg 하위 에이전트(isSidechain) 레코드, (h) hhhhhhhh 편집 없는 -p 실행.
 시간도 손으로 셌다: 도구 실행 = 호출 레코드 → 결과 레코드, 모델 = 입력(첫 user 레코드·
 도구 결과) → 다음 응답, 그 틈이 600초를 넘으면 API 정체.
+API 오류로 끝난 편집 없는 실행(FAILED)은 시험 안에서 자료 H 뒤에 CLI 가 쓴 알림 레코드를
+덧붙여 만든다. 단계는 시작(첫 assistant 레코드) → 마지막 기록까지고, 셋의 합이 실행 시간을
+넘지 않는다.
 """
 
 import importlib.util
@@ -42,6 +45,17 @@ E = "eeeeeeee-0005-4000-8000-000000000005"
 F = "ffffffff-0006-4000-8000-000000000006"
 G = "gggggggg-0007-4000-8000-000000000007"
 H = "hhhhhhhh-0008-4000-8000-000000000008"
+FAILED = "iiiiiiii-0009-4000-8000-000000000009"  # 자료 H + CLI 알림 레코드(파일은 없다)
+ALL_RUNS = (A, B, C, D, E, F, G, H, FAILED)
+RUN_IDS = [session[:8] for session in ALL_RUNS]
+# CLI 가 API 재시도를 포기하며 스스로 쓰는 assistant 레코드. 모델이 낸 응답이 아니다.
+NOTICE = {
+    "id": "msg_h04",
+    "role": "assistant",
+    "model": "<synthetic>",
+    "content": [{"type": "text", "text": "API Error: Request timed out."}],
+}
+NOTICE_AT = "2026-12-15T17:44:00Z"  # 자료 H 의 마지막 기록(14:01:00)에서 3시간 43분 뒤
 # 읽기 7번 가운데 범위 읽기(offset·limit) 6번, `sed -n`·Grep 이 search, cargo 가 build_test.
 A_BY_KIND = {
     "read": 7,
@@ -452,6 +466,8 @@ def test_stream_log_adds_exit_code_and_duration_to_the_single_run(stats, cli, tm
     assert cli.run(*args, str(log))[0] == 0
     (run,) = stats.load_runs(cli.db)
     assert (run["exit_code"], run["duration_s"]) == (2, 12)
+    # 기록은 1,000초인데 로그가 12초라 단계는 거기서 끊긴다
+    assert run["time"]["phases_s"] == {"explore": 12, "develop": 0, "finish": 0}
     log.write_text("아직 진행 중\n")
     assert cli.run(*args, str(log))[0] == 0
     (run,) = stats.load_runs(cli.db)
@@ -858,11 +874,93 @@ def test_call_without_result_is_not_timed_and_adds_a_warning(time_runs):
 
 
 def test_run_without_edits_spends_all_time_in_explore(time_runs):
-    assert time_runs[H]["time"]["phases_s"] == {
-        "explore": 50,
-        "develop": 0,
-        "finish": 0,
-    }
+    """편집이 없으면 탐색 = 첫 기록(14:00:10) → 마지막 기록(14:01:00) = 실행 시간."""
+    run = time_runs[H]
+    assert run["time"]["phases_s"] == {"explore": 50, "develop": 0, "finish": 0}
+    assert run["duration_s"] == 50
+
+
+# --- 실행의 끝과 단계의 합: CLI 알림 레코드·로그 실행 시간·진행 중 --------------------
+
+
+def session_file(tmp_path, session):
+    """자료 파일 경로. FAILED 는 자료 H 뒤에 CLI 알림 레코드를 덧붙인 파일을 임시 폴더에 만든다."""
+    if session != FAILED:
+        return FIXTURES / f"{session}.jsonl"
+    path = tmp_path / "-work-demo" / f"{FAILED}.jsonl"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        (FIXTURES / f"{H}.jsonl").read_text(encoding="utf-8")
+        + record("assistant", NOTICE, NOTICE_AT)
+        + "\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_notice_written_after_failure_is_not_the_run_s_last_record(stats, tmp_path):
+    """탐색은 첫 기록부터 그 실행의 마지막 기록까지다. API 재시도를 포기하며 CLI 가 3시간 43분 뒤에
+    쓴 알림 레코드는 실행의 기록이 아니므로 실행 시간·끝 시각·진행 중 판정에도 들어가지 않는다."""
+    run = stats.build_run(
+        stats.parse_session(session_file(tmp_path, FAILED), "glm-"),
+        datetime(2026, 12, 15, 17, 45, tzinfo=UTC),  # 알림이 1분 전에 쓰였다
+    )
+    assert run["time"]["phases_s"] == {"explore": 50, "develop": 0, "finish": 0}
+    assert (run["duration_s"], run["ended_at"], run["in_progress"]) == (
+        50,
+        "2026-12-15T14:01:00Z",
+        False,
+    )
+
+
+@pytest.mark.parametrize("logged", [None, 7], ids=["기록으로", "로그 7초"])
+@pytest.mark.parametrize("session", ALL_RUNS, ids=RUN_IDS)
+def test_phases_never_exceed_run_duration(stats, tmp_path, session, logged):
+    """단계 셋의 합은 어느 실행에서나 duration_s 를 넘지 않는다. 로그의 실행 시간이 기록보다 짧으면
+    (7초) 단계는 거기서 끊긴다. 어느 자료의 첫 편집도 7초 뒤라 전부 탐색이다."""
+    run = stats.build_run(
+        stats.parse_session(session_file(tmp_path, session), "glm-"),
+        NOW,
+        None if logged is None else {"duration_s": logged},
+    )
+    phases = run["time"]["phases_s"]
+    if logged is not None:
+        assert run["duration_s"] == logged
+        assert phases == {"explore": logged, "develop": 0, "finish": 0}
+    assert min(phases.values()) >= 0 and sum(phases.values()) <= run["duration_s"]
+
+
+@pytest.mark.parametrize(
+    ("session", "logged", "phases"),
+    [
+        (A, 1200, (1010, 0, 190)),  # 첫 편집(1,010초)은 안, 마지막 기록(2,400초)은 밖
+        (D, 600, (300, 0, 300)),
+        (F, 870, (721, 0, 149)),
+    ],
+    ids=["aaaaaaaa", "dddddddd", "ffffffff"],
+)
+def test_phases_stop_where_a_shorter_logged_duration_ends(
+    stats, session, logged, phases
+):
+    """로그의 실행 시간이 첫 편집과 마지막 기록 사이면 마무리가 짧아질 뿐이다."""
+    run = stats.build_run(
+        stats.parse_session(FIXTURES / f"{session}.jsonl", "glm-"),
+        NOW,
+        {"duration_s": logged},
+    )
+    assert run["time"]["phases_s"] == dict(
+        zip(("explore", "develop", "finish"), phases, strict=True)
+    )
+
+
+def test_in_progress_run_is_timed_up_to_its_own_last_record(stats):
+    """진행 중 실행(자료 C, 마지막 기록 11:58:00Z)의 단계는 기준 시각에서 자라지 않는다."""
+    session = stats.parse_session(FIXTURES / f"{C}.jsonl", "glm-")
+    for now, ongoing in ((NOW, True), (NOW + timedelta(hours=1), False)):
+        run = stats.build_run(session, now)
+        assert run["in_progress"] is ongoing
+        assert run["time"]["phases_s"] == {"explore": 3480, "develop": 0, "finish": 0}
+        assert run["duration_s"] == 3480
 
 
 def test_title_falls_back_to_the_first_user_message(time_runs):
