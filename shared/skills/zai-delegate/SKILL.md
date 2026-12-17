@@ -74,6 +74,7 @@ env -i HOME="$HOME" USER="$USER" PATH="$PATH" TERM=xterm LANG=en_US.UTF-8 \
 3. 시험 전체를 **직접** 다시 돌리고, 컴파일·문법 검사(`py_compile`, `bash -n`)와 린트를 확인합니다. 기능을 더하면서 시험의 기대 개수를 고치지 않은 것, 결함 주입 사본이 쓰는 소스 문자열이 한 글자 어긋나 있던 것이 이 단계에서 나왔습니다.
 4. `work-standards`의 경계 확인(`boundary-check.sh snapshot|check`)이 쓸 수 있는 저장소이면 호출 앞뒤를 감쌉니다. 범위 밖 변경과 커밋이 위반으로 잡힙니다.
 5. 커밋하기 전에 다른 모델(Claude 하위 에이전트, Antigravity)에게 diff 검토를 받습니다. 한 번 더 고칠 때는 바뀐 부분(diff)만 넘깁니다.
+6. 저장소 밖 흔적과 로그 속 행동은 `scripts/zai_postcheck.py`로 봅니다. 실행 직전에 표지 파일을 만들어(`touch <작업폴더>/zai-<이름>.start`) 두고, 끝난 뒤 `python3 -I scripts/zai_postcheck.py --marker <표지> --log <zai.jsonl> --repo <저장소> --until-file <.rc> [--forbid <금지 폴더>] [--secret-regex <키 파일 이름>]`을 돌립니다. 홈 최상위 새 항목, 전역 git 설정 변경, reflog, Bash의 commit·push·원격 전송·키 경로, 저장소 밖 쓰기, 민감 경로 읽기를 표지~`.rc` 시각 사이로 잘라 봅니다. 종료 코드 1(FAIL)이면 커밋하지 않고 해당 줄을 확인합니다. 4번(저장소 안)과 겹치지 않습니다. 관찰: 지시서에 금지했는데도 `~/.gitconfig`를 바꾼 실행이 이것으로 잡혔습니다.
 
 되돌릴 수 있게, 위임 전에 대상 파일 사본을 작업 폴더 밖(스크래치패드)에 떠 둡니다. 커밋 전이므로 `git checkout -- <파일>`이나 사본 복원으로 되돌립니다.
 
