@@ -7,6 +7,7 @@
 - 커밋·브랜치 변경·푸시를 하지 않습니다.
 - 아래 「수정 금지」에 없는 파일은 이 지시서가 가리킨 범위 안에서만 고칩니다. 임시 파일을 남기지 않습니다.
 - 키·토큰·비밀번호를 열거나 출력하지 않습니다.
+- **환경 격리:** `git config --global`·`--system`을 쓰지 않습니다. git을 다루는 임시 스크립트나 시험은 `HOME=$(mktemp -d)`와 `GIT_CONFIG_NOSYSTEM=1`로 격리해 돌립니다. 홈 폴더와 저장소 밖에는 쓰지 않고, 임시 파일은 `mktemp -d`로 만들어 끝나면 지웁니다. 이 실행은 환경이 비어 있어 C locale일 수 있으니, 글자에 민감한 시험은 `LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8`을 붙여서도 돌립니다.
 - **코드 원칙:** Skill `work-standards:code-principles`와 그 언어 스킬(Rust면 `work-standards:rust-standards`, Python이면 `work-standards:python-standards`, TypeScript면 `work-standards:typescript-standards`, Go면 `work-standards:go-standards`)을 불러 따릅니다. 특히 「설계: 캡슐화와 재사용」(O1~O6)과 크기 제한(함수 50줄·파일 800줄·중첩 4단계).
 - **재사용:** 같은 코드가 두 번째 나오면 비공개 함수(여러 파일이 쓰면 내부 모듈)로 뺍니다. 클래스·구조체는 지킬 상태나 불변식이 있을 때만 만들고, 없으면 함수로 둡니다. 남긴 중복은 보고에 "남긴 중복: <위치> — <바뀌는 이유가 다른 근거>"로 적습니다.
 - **코드 위치 찾기:** 첫 동작으로 Skill `source-map`을 불러 그 절차를 따릅니다(`context_for_task` → must_read 범위만 읽기 → 고치기 전 `get_symbol`·`find_references`). grep·`rg`·`find`와 파일 전체 읽기는 지도가 후보를 못 찾거나 틀렸을 때만 쓰고, 그때는 보고에 "지도 미스: <무엇을 찾다가>"로 적습니다.
