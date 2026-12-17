@@ -33,9 +33,20 @@ if (( map )); then
   args+=(--mcp-config "$MAP_DIR/mcp.json" --append-system-prompt-file "$MAP_DIR/policy.md")
 fi
 
+# sourcemap 실행 파일: SOURCEMAP_BIN > PATH의 sourcemap > 개발 체크아웃의 venv 순으로 찾습니다.
+# 못 찾으면 색인 갱신만 건너뜁니다(MCP 설정은 위의 mcp.json이 정합니다).
+sourcemap_bin() {
+  if [[ -n "${SOURCEMAP_BIN:-}" ]]; then print -r -- "$SOURCEMAP_BIN"; return; fi
+  command -v sourcemap && return
+  local dev="$HOME/working/02_tools_mcp/source-map/.venv/bin/sourcemap"
+  [[ -x "$dev" ]] && print -r -- "$dev"
+}
+
 refresh_map() {
   if (( map )); then
-    "${SOURCEMAP_BIN:-$HOME/working/02_tools_mcp/source-map/.venv/bin/sourcemap}" refresh --root "$PWD" --changed --wait >/dev/null 2>&1 || true
+    local bin; bin="$(sourcemap_bin)" || true
+    [[ -n "$bin" ]] && "$bin" refresh --root "$PWD" --changed --wait >/dev/null 2>&1
+    return 0
   fi
 }
 

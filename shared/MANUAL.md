@@ -84,7 +84,7 @@ claude-zai -p "작업 내용" --map --stream
 | `ZAI_MODEL` | `glm-5.4` | `--model`과 opus·sonnet 별칭에 쓰는 모델 |
 | `ZAI_FAST_MODEL` | `glm-5.3-flash` | haiku 별칭에 쓰는 모델(5.4 계열에는 flash가 없음) |
 | `SOURCEMAP_CONFIG_DIR` | `~/.config/source-map` | `--map`이 읽는 `mcp.json`·`policy.md` 폴더 |
-| `SOURCEMAP_BIN` | `~/working/02_tools_mcp/source-map/.venv/bin/sourcemap` | 실행 뒤 색인 갱신에 쓰는 실행 파일 |
+| `SOURCEMAP_BIN` | `PATH`의 `sourcemap`, 없으면 `~/working/02_tools_mcp/source-map/.venv/bin/sourcemap` | 실행 뒤 색인 갱신에 쓰는 실행 파일. 어디에도 없으면 갱신만 건너뜁니다 |
 
 ### 종료 코드와 오류
 
